@@ -1,0 +1,6 @@
+{
+  "name": "Journal",
+  "description": "Crypto Futures and Spot trading journal with auto 2% risk calculator, discipline guardrails, and performance analytics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

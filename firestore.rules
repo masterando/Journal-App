@@ -1,0 +1,78 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default deny: fail closed on every unmatched path.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.uid != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() > 0
+        && id.size() <= 128
+        && id != '.'
+        && id != '..'
+        && !id.matches('.*[/\\\\].*');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function syncSnapshotFields() {
+      return ['payloadJson', 'updatedAtMillis', 'tradeCount', 'deviceName', 'updatedAt'];
+    }
+
+    function isValidSyncSnapshot(data) {
+      return data.keys().hasAll(syncSnapshotFields())
+        && data.keys().hasOnly(syncSnapshotFields())
+        && data.payloadJson is string
+        && data.payloadJson.size() >= 2
+        && data.payloadJson.size() <= 950000
+        && data.updatedAtMillis is int
+        && data.updatedAtMillis >= 0
+        && data.tradeCount is int
+        && data.tradeCount >= 0
+        && data.tradeCount <= 100000
+        && data.deviceName is string
+        && data.deviceName.size() <= 120
+        && data.updatedAt is timestamp
+        && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId}/sync_state/{docId} {
+      allow get: if isValidId(userId)
+        && docId == 'latest'
+        && isOwner(userId);
+
+      allow list: if false;
+
+      allow create: if isValidId(userId)
+        && docId == 'latest'
+        && isOwner(userId)
+        && isValidSyncSnapshot(incoming());
+
+      allow update: if isValidId(userId)
+        && docId == 'latest'
+        && isOwner(userId)
+        && incoming().diff(existing()).affectedKeys().hasOnly(syncSnapshotFields())
+        && isValidSyncSnapshot(incoming());
+
+      allow delete: if isValidId(userId)
+        && docId == 'latest'
+        && isOwner(userId);
+    }
+  }
+}

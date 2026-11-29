@@ -1,0 +1,843 @@
+package com.example.ui.screens
+
+import android.net.Uri
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.TrendingDown
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.FilterAltOff
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.outlined.CandlestickChart
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.R
+import com.example.data.AccountEntity
+import com.example.data.DateRangePreset
+import com.example.data.MarketType
+import com.example.data.MtmUpdateEntity
+import com.example.data.PartialExitEntity
+import com.example.data.StrategyEntity
+import com.example.data.TradeEntity
+import com.example.data.TradeStatus
+import com.example.ui.Formatters
+import com.example.ui.LocalPrivacyMode
+import com.example.ui.TradeFilterState
+import com.example.ui.components.CompactDropdownItem
+import com.example.ui.components.CompactDropdownMenu
+import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.ExpandableTradeCard
+import com.example.ui.components.FilterPill
+import com.example.ui.components.clearFocusOnTapOutside
+import com.example.ui.theme.LocalTradingColors
+import com.example.ui.theme.MonoTypography
+
+@Composable
+fun TradeJournalScreen(
+    marketType: MarketType,
+    trades: List<TradeEntity>,
+    mtmUpdatesByTradeId: Map<Long, List<MtmUpdateEntity>>,
+    partialExitsByTradeId: Map<Long, List<PartialExitEntity>> = emptyMap(),
+    accounts: List<AccountEntity>,
+    strategies: List<StrategyEntity>,
+    availableTags: List<String> = emptyList(),
+    filter: TradeFilterState,
+    onUpdateFilter: ((TradeFilterState) -> TradeFilterState) -> Unit,
+    onAddTrade: () -> Unit,
+    onEditTrade: (TradeEntity) -> Unit,
+    onDeleteTrade: (TradeEntity) -> Unit,
+    onMoveSlToBep: (TradeEntity) -> Unit,
+    onQuickCloseTrade: (TradeEntity) -> Unit,
+    onLogMtm: (TradeEntity) -> Unit,
+    onPartialExit: (TradeEntity) -> Unit = {},
+    onDeletePartialExit: (PartialExitEntity) -> Unit = {},
+    onAiReviewTrade: (TradeEntity) -> Unit,
+    onOpenScreenshot: (String, String) -> Unit,
+    onCopyImageUri: (Uri, (String?) -> Unit) -> Unit = { _, cb -> cb(null) },
+    onUpdateAfterScreenshot: (TradeEntity, String?) -> Unit = { _, _ -> },
+    isSyncingAllMtm: Boolean = false,
+    onSyncAllOpenMtm: () -> Unit = {},
+    isEntryLocked: Boolean = false,
+    selectedTradeId: Long? = null,
+    onSelectTradeId: (Long?) -> Unit = {},
+    topPadding: Dp = 10.dp,
+    bottomPadding: Dp = 28.dp,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalTradingColors.current
+    val isPrivacyMode = LocalPrivacyMode.current
+    val accountMap = remember(accounts) { accounts.associateBy { it.id } }
+
+    var accountMenuOpen by remember { mutableStateOf(false) }
+    var strategyMenuOpen by remember { mutableStateOf(false) }
+    var tagMenuOpen by remember { mutableStateOf(false) }
+    var statusMenuOpen by remember { mutableStateOf(false) }
+    var filtersExpanded by remember { mutableStateOf(false) }
+
+    val openTrades = remember(trades) { trades.filter { it.status == TradeStatus.RUN.name } }
+    val openCount = openTrades.size
+    val realizedPnl = remember(trades) {
+        trades.filter { it.status != TradeStatus.RUN.name }.sumOf { it.pnlDollar }
+    }
+    val latestMtmByTradeId = remember(mtmUpdatesByTradeId) {
+        mtmUpdatesByTradeId.mapValues { (_, list) ->
+            list.maxWithOrNull(compareBy<MtmUpdateEntity> { it.timestampMillis }.thenBy { it.id })
+        }
+    }
+    val openMtmSnapshots = remember(openTrades, latestMtmByTradeId) {
+        openTrades.mapNotNull { t -> latestMtmByTradeId[t.id] }
+    }
+    val openFloatingMtmPnl = remember(openMtmSnapshots) {
+        openMtmSnapshots.sumOf { it.unrealizedPnlDollar }
+    }
+    val activeFilterCount = remember(filter) {
+        var count = 0
+        if (filter.accountId != null) count++
+        if (filter.status != null) count++
+        if (filter.strategy != null) count++
+        if (filter.tag != null) count++
+        if (filter.datePreset != DateRangePreset.ALL_TIME) count++
+        count
+    }
+    val hasActiveFilters = activeFilterCount > 0 || filter.pairQuery.isNotBlank()
+
+    val statusOptions = remember(marketType) {
+        if (marketType == MarketType.FUTURE) {
+            listOf("RUN", "TP", "SL", "BEP", "CLOSE")
+        } else {
+            listOf("RUN", "TP", "SL", "CLOSE")
+        }
+    }
+    val datePresets = remember {
+        listOf(DateRangePreset.ALL_TIME, DateRangePreset.THIS_MONTH, DateRangePreset.THIS_YEAR)
+    }
+
+    val listState = rememberLazyListState()
+    val selectedTrade = remember(trades, selectedTradeId) {
+        selectedTradeId?.let { id -> trades.firstOrNull { it.id == id } }
+    }
+    var lastViewedTrade by remember { mutableStateOf<TradeEntity?>(null) }
+    if (selectedTrade != null) {
+        lastViewedTrade = selectedTrade
+    }
+
+    LaunchedEffect(selectedTradeId, selectedTrade) {
+        if (selectedTradeId != null && selectedTrade == null) {
+            onSelectTradeId(null)
+        }
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
+        AnimatedContent(
+            targetState = selectedTrade?.id,
+            transitionSpec = {
+                if (targetState != null && initialState == null) {
+                    (slideInHorizontally(animationSpec = tween(220)) { it / 3 } + fadeIn(tween(220)))
+                        .togetherWith(
+                            slideOutHorizontally(animationSpec = tween(180)) { -it / 5 } + fadeOut(tween(180))
+                        )
+                } else {
+                    (slideInHorizontally(animationSpec = tween(200)) { -it / 4 } + fadeIn(tween(200)))
+                        .togetherWith(
+                            slideOutHorizontally(animationSpec = tween(180)) { it / 3 } + fadeOut(tween(180))
+                        )
+                }
+            },
+            label = "trade_list_detail_transition",
+            modifier = Modifier.fillMaxSize()
+        ) { activeTradeId ->
+            val detailTrade = if (activeTradeId != null) {
+                trades.firstOrNull { it.id == activeTradeId }
+                    ?: lastViewedTrade?.takeIf { it.id == activeTradeId }
+            } else {
+                null
+            }
+
+            if (detailTrade != null) {
+                TradeDetailScreen(
+                    trade = detailTrade,
+                    accountName = accountMap[detailTrade.accountId]?.name ?: "Main Account",
+                    mtmUpdates = mtmUpdatesByTradeId[detailTrade.id].orEmpty(),
+                    precomputedLatestMtm = latestMtmByTradeId[detailTrade.id],
+                    partialExits = partialExitsByTradeId[detailTrade.id].orEmpty(),
+                    onBack = { onSelectTradeId(null) },
+                    onEdit = { onEditTrade(detailTrade) },
+                    onDelete = {
+                        onDeleteTrade(detailTrade)
+                        onSelectTradeId(null)
+                    },
+                    onMoveSlToBep = { onMoveSlToBep(detailTrade) },
+                    onQuickClose = { onQuickCloseTrade(detailTrade) },
+                    onLogMtm = { onLogMtm(detailTrade) },
+                    onPartialExit = { onPartialExit(detailTrade) },
+                    onDeletePartialExit = onDeletePartialExit,
+                    onAiReview = { onAiReviewTrade(detailTrade) },
+                    onImageClick = { path -> onOpenScreenshot(path, detailTrade.pair) },
+                    onCopyImageUri = onCopyImageUri,
+                    onUpdateAfterScreenshot = { path -> onUpdateAfterScreenshot(detailTrade, path) },
+                    topPadding = topPadding,
+                    bottomPadding = bottomPadding
+                )
+            } else {
+                val focusManager = LocalFocusManager.current
+                val keyboardController = LocalSoftwareKeyboardController.current
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clearFocusOnTapOutside(),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topPadding, bottom = bottomPadding),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+            // 2 Equal-Width Bento Square Summary Tiles
+            item(key = "journal_summary_strip", contentType = "summary_strip") {
+                val pnlPositive = realizedPnl >= 0.0
+                val mtmColor = when {
+                    openMtmSnapshots.isEmpty() -> colors.textSecondary
+                    openFloatingMtmPnl > 0.0 -> colors.profit
+                    openFloatingMtmPnl < 0.0 -> colors.loss
+                    else -> colors.gold
+                }
+                val mtmSubtitle = when {
+                    openMtmSnapshots.isNotEmpty() ->
+                        "MTM ${Formatters.formatUsd(openFloatingMtmPnl, showSign = true, masked = isPrivacyMode)}"
+                    openCount > 0 -> "No MTM logged"
+                    else -> "No open positions"
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    JournalBentoSummaryTile(
+                        icon = if (pnlPositive) Icons.AutoMirrored.Filled.TrendingUp else Icons.AutoMirrored.Filled.TrendingDown,
+                        iconTint = if (pnlPositive) colors.profit else colors.loss,
+                        iconContainer = if (pnlPositive) colors.profitContainer else colors.lossContainer,
+                        label = "REALIZED PNL",
+                        value = Formatters.formatUsd(realizedPnl, showSign = true, masked = isPrivacyMode),
+                        valueColor = if (pnlPositive) colors.profit else colors.loss,
+                        subtitle = "${trades.size} ${marketType.label} trades",
+                        subtitleColor = colors.textSecondary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    JournalBentoSummaryTile(
+                        icon = Icons.Default.Bolt,
+                        iconTint = colors.gold,
+                        iconContainer = colors.goldContainer,
+                        label = "ACTIVE POSITIONS",
+                        value = "$openCount Open",
+                        valueColor = if (openCount > 0) colors.textPrimary else colors.textSecondary,
+                        subtitle = mtmSubtitle,
+                        subtitleColor = mtmColor,
+                        trailingTopAction = if (openCount > 0) {
+                            {
+                                Surface(
+                                    onClick = { if (!isSyncingAllMtm) onSyncAllOpenMtm() },
+                                    shape = RoundedCornerShape(9.dp),
+                                    color = colors.surfaceElevated,
+                                    border = BorderStroke(0.8.dp, colors.border),
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .testTag("sync_all_mtm_${marketType.name.lowercase()}")
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        if (isSyncingAllMtm) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(14.dp),
+                                                strokeWidth = 1.6.dp,
+                                                color = colors.gold
+                                            )
+                                        } else {
+                                            Icon(
+                                                imageVector = Icons.Default.Sync,
+                                                contentDescription = "Sync live prices for active positions",
+                                                tint = colors.textSecondary,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        } else null,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
+            // Compact Search Pair + Collapsible Filter Drawer
+            item(key = "journal_filters", contentType = "filters") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = filter.pairQuery,
+                            onValueChange = { q -> onUpdateFilter { it.copy(pairQuery = q) } },
+                            placeholder = {
+                                Text(
+                                    text = "Search pair (BTC, ETH, HYPE)...",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(20.dp)) },
+                            trailingIcon = {
+                                if (filter.pairQuery.isNotBlank()) {
+                                    IconButton(
+                                        onClick = {
+                                            focusManager.clearFocus()
+                                            keyboardController?.hide()
+                                            onUpdateFilter { it.copy(pairQuery = "") }
+                                        },
+                                        modifier = Modifier.size(48.dp)
+                                    ) {
+                                        Icon(Icons.Default.Clear, contentDescription = "Clear search", modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(
+                                onDone = {
+                                    focusManager.clearFocus()
+                                    keyboardController?.hide()
+                                }
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("pair_search_${marketType.name.lowercase()}")
+                        )
+
+                        val isFilterHighlighted = filtersExpanded || activeFilterCount > 0
+                        Box(contentAlignment = Alignment.TopEnd) {
+                            Surface(
+                                onClick = { filtersExpanded = !filtersExpanded },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (isFilterHighlighted) colors.goldContainer else colors.surfaceElevated,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (isFilterHighlighted) colors.gold.copy(alpha = 0.6f) else colors.border.copy(alpha = 0.55f)
+                                ),
+                                modifier = Modifier
+                                    .size(54.dp)
+                                    .testTag("toggle_filters_${marketType.name.lowercase()}")
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Default.Tune,
+                                        contentDescription = if (filtersExpanded) "Hide filters" else "Show filters",
+                                        tint = if (isFilterHighlighted) colors.gold else colors.textSecondary,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                            }
+                            if (activeFilterCount > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .offset(x = 4.dp, y = (-4).dp)
+                                        .size(20.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.gold),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = activeFilterCount.toString(),
+                                        style = MonoTypography.Tiny.copy(fontWeight = FontWeight.Bold),
+                                        color = colors.background,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    AnimatedVisibility(
+                        visible = filtersExpanded,
+                        enter = expandVertically(),
+                        exit = shrinkVertically()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            datePresets.forEach { preset ->
+                                FilterPill(
+                                    label = preset.label,
+                                    selected = filter.datePreset == preset,
+                                    onClick = { onUpdateFilter { it.copy(datePreset = preset) } },
+                                    compact = true
+                                )
+                            }
+
+                            val density = LocalDensity.current
+                            var accountAnchorWidthPx by remember { mutableIntStateOf(0) }
+                            var statusAnchorWidthPx by remember { mutableIntStateOf(0) }
+                            var strategyAnchorWidthPx by remember { mutableIntStateOf(0) }
+                            var tagAnchorWidthPx by remember { mutableIntStateOf(0) }
+
+                            // Account Dropdown Pill
+                            Box {
+                                val accLabel = filter.accountId?.let { accountMap[it]?.name } ?: "All Accounts"
+                                DropdownPill(
+                                    label = accLabel,
+                                    active = filter.accountId != null,
+                                    onClick = { accountMenuOpen = true },
+                                    modifier = Modifier.onGloballyPositioned { accountAnchorWidthPx = it.size.width }
+                                )
+                                CompactDropdownMenu(
+                                    expanded = accountMenuOpen,
+                                    onDismissRequest = { accountMenuOpen = false },
+                                    anchorWidthDp = with(density) { accountAnchorWidthPx.toDp() }
+                                ) {
+                                    CompactDropdownItem(
+                                        label = "All Accounts",
+                                        selected = filter.accountId == null,
+                                        onClick = {
+                                            onUpdateFilter { it.copy(accountId = null) }
+                                            accountMenuOpen = false
+                                        }
+                                    )
+                                    accounts.forEach { acc ->
+                                        CompactDropdownItem(
+                                            label = acc.name,
+                                            selected = filter.accountId == acc.id,
+                                            onClick = {
+                                                onUpdateFilter { it.copy(accountId = acc.id) }
+                                                accountMenuOpen = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Status Dropdown Pill
+                            Box {
+                                DropdownPill(
+                                    label = filter.status ?: "Status",
+                                    active = filter.status != null,
+                                    onClick = { statusMenuOpen = true },
+                                    modifier = Modifier.onGloballyPositioned { statusAnchorWidthPx = it.size.width }
+                                )
+                                CompactDropdownMenu(
+                                    expanded = statusMenuOpen,
+                                    onDismissRequest = { statusMenuOpen = false },
+                                    anchorWidthDp = with(density) { statusAnchorWidthPx.toDp() }
+                                ) {
+                                    CompactDropdownItem(
+                                        label = "All Statuses",
+                                        selected = filter.status == null,
+                                        onClick = {
+                                            onUpdateFilter { it.copy(status = null) }
+                                            statusMenuOpen = false
+                                        }
+                                    )
+                                    statusOptions.forEach { st ->
+                                        CompactDropdownItem(
+                                            label = st,
+                                            selected = filter.status == st,
+                                            onClick = {
+                                                onUpdateFilter { it.copy(status = st) }
+                                                statusMenuOpen = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Strategy Dropdown Pill
+                            Box {
+                                DropdownPill(
+                                    label = filter.strategy ?: "Strategy",
+                                    active = filter.strategy != null,
+                                    onClick = { strategyMenuOpen = true },
+                                    modifier = Modifier.onGloballyPositioned { strategyAnchorWidthPx = it.size.width }
+                                )
+                                CompactDropdownMenu(
+                                    expanded = strategyMenuOpen,
+                                    onDismissRequest = { strategyMenuOpen = false },
+                                    anchorWidthDp = with(density) { strategyAnchorWidthPx.toDp() }
+                                ) {
+                                    CompactDropdownItem(
+                                        label = "All Strategies",
+                                        selected = filter.strategy == null,
+                                        onClick = {
+                                            onUpdateFilter { it.copy(strategy = null) }
+                                            strategyMenuOpen = false
+                                        }
+                                    )
+                                    strategies.forEach { s ->
+                                        CompactDropdownItem(
+                                            label = s.name,
+                                            selected = filter.strategy == s.name,
+                                            onClick = {
+                                                onUpdateFilter { it.copy(strategy = s.name) }
+                                                strategyMenuOpen = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Custom Tag Dropdown Pill
+                            if (availableTags.isNotEmpty() || filter.tag != null) {
+                                Box {
+                                    DropdownPill(
+                                        label = filter.tag?.let { "#$it" } ?: "Tag",
+                                        active = filter.tag != null,
+                                        onClick = { tagMenuOpen = true },
+                                        modifier = Modifier.onGloballyPositioned { tagAnchorWidthPx = it.size.width }
+                                    )
+                                    CompactDropdownMenu(
+                                        expanded = tagMenuOpen,
+                                        onDismissRequest = { tagMenuOpen = false },
+                                        anchorWidthDp = with(density) { tagAnchorWidthPx.toDp() }
+                                    ) {
+                                        CompactDropdownItem(
+                                            label = "All Tags",
+                                            selected = filter.tag == null,
+                                            onClick = {
+                                                onUpdateFilter { it.copy(tag = null) }
+                                                tagMenuOpen = false
+                                            }
+                                        )
+                                        availableTags.forEach { tagName ->
+                                            CompactDropdownItem(
+                                                label = "#$tagName",
+                                                selected = filter.tag == tagName,
+                                                onClick = {
+                                                    onUpdateFilter { it.copy(tag = tagName) }
+                                                    tagMenuOpen = false
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (hasActiveFilters) {
+                                Surface(
+                                    onClick = { onUpdateFilter { TradeFilterState() } },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .defaultMinSize(minHeight = 34.dp),
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = colors.lossContainer,
+                                    border = BorderStroke(1.dp, colors.loss.copy(alpha = 0.5f))
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(Icons.Default.FilterAltOff, contentDescription = "Reset filters", tint = colors.loss, modifier = Modifier.size(15.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Clear", style = MaterialTheme.typography.labelMedium, color = colors.loss)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Clean Section Header Row (Trades count + Pill Add Button)
+            item(key = "journal_trades_header", contentType = "trades_header") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Trades ${trades.size}",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = colors.textPrimary,
+                        maxLines = 1
+                    )
+                    Button(
+                        onClick = onAddTrade,
+                        shape = RoundedCornerShape(20.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                        border = if (isEntryLocked) BorderStroke(0.8.dp, colors.border) else null,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isEntryLocked) colors.surfaceElevated else colors.gold,
+                            contentColor = if (isEntryLocked) colors.textMuted else colors.background
+                        ),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .height(38.dp)
+                            .graphicsLayer { alpha = if (isEntryLocked) 0.48f else 1f }
+                            .testTag("fab_add_${marketType.name.lowercase()}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = stringResource(R.string.cd_add_trade),
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = "Add",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+
+            if (trades.isEmpty()) {
+                item(key = "empty_trades", contentType = "empty_state") {
+                    EmptyStateCard(
+                        title = "No ${marketType.label} Trades Found",
+                        subtitle = if (hasActiveFilters) {
+                            "Try clearing filters or broadening the date range."
+                        } else {
+                            "Tap + Add to calculate 2% position size and log your setup."
+                        },
+                        icon = Icons.Outlined.CandlestickChart
+                    )
+                }
+            } else {
+                items(
+                    items = trades,
+                    key = { it.id },
+                    contentType = { "trade_card" }
+                ) { trade ->
+                    val visibleState = remember(trade.id) {
+                        MutableTransitionState(false).apply { targetState = true }
+                    }
+                    AnimatedVisibility(
+                        visibleState = visibleState,
+                        modifier = Modifier.animateItem(),
+                        enter = fadeIn(
+                            animationSpec = tween(
+                                durationMillis = 220,
+                                easing = FastOutSlowInEasing
+                            )
+                        ) + slideInVertically(
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = Spring.StiffnessMedium
+                            ),
+                            initialOffsetY = { fullHeight -> (fullHeight / 8).coerceAtMost(32) }
+                        )
+                    ) {
+                        ExpandableTradeCard(
+                            trade = trade,
+                            accountName = accountMap[trade.accountId]?.name ?: "Main Account",
+                            mtmUpdates = mtmUpdatesByTradeId[trade.id].orEmpty(),
+                            precomputedLatestMtm = latestMtmByTradeId[trade.id],
+                            partialExits = partialExitsByTradeId[trade.id].orEmpty(),
+                            onClick = { onSelectTradeId(trade.id) },
+                            onMoveSlToBep = { onMoveSlToBep(trade) },
+                            onQuickClose = { onQuickCloseTrade(trade) },
+                            onLogMtm = { onLogMtm(trade) }
+                        )
+                    }
+                }
+            }
+        }
+            }
+        }
+    }
+}
+
+@Composable
+private fun JournalBentoSummaryTile(
+    icon: ImageVector,
+    iconTint: Color,
+    iconContainer: Color,
+    label: String,
+    value: String,
+    valueColor: Color,
+    subtitle: String,
+    subtitleColor: Color,
+    trailingTopAction: (@Composable () -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalTradingColors.current
+    Surface(
+        modifier = modifier.defaultMinSize(minHeight = 132.dp),
+        shape = RoundedCornerShape(22.dp),
+        color = colors.surface,
+        border = BorderStroke(0.8.dp, colors.border)
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(iconContainer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = iconTint,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                trailingTopAction?.invoke()
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    text = label,
+                    style = MonoTypography.Tiny.copy(
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.6.sp
+                    ),
+                    color = colors.textMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = value,
+                    style = MonoTypography.Large.copy(
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = valueColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                    color = subtitleColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DropdownPill(
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalTradingColors.current
+    Surface(
+        onClick = onClick,
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .defaultMinSize(minHeight = 34.dp),
+        shape = RoundedCornerShape(8.dp),
+        color = if (active) colors.goldContainer else colors.surfaceElevated,
+        border = BorderStroke(1.dp, if (active) colors.gold else colors.border.copy(alpha = 0.6f))
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                ),
+                color = if (active) colors.gold else colors.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Icon(
+                imageVector = Icons.Default.ArrowDropDown,
+                contentDescription = null,
+                tint = if (active) colors.gold else colors.textSecondary,
+                modifier = Modifier.size(16.dp)
+            )
+        }
+    }
+}

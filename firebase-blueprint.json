@@ -1,0 +1,47 @@
+{
+  "entities": {
+    "CloudSyncSnapshot": {
+      "title": "Cloud Sync Snapshot",
+      "description": "Full offline-first trading journal JSON backup snapshot stored per authenticated user.",
+      "type": "object",
+      "properties": {
+        "payloadJson": {
+          "type": "string",
+          "description": "Full JSON string exported by BackupManager.exportToJson containing accounts, capital transactions, rules, strategies, trade tags, trades, MTM updates, and partial exits."
+        },
+        "updatedAtMillis": {
+          "type": "integer",
+          "description": "Client timestamp in epoch milliseconds when the snapshot was uploaded."
+        },
+        "tradeCount": {
+          "type": "integer",
+          "description": "Total number of trades contained in this snapshot."
+        },
+        "deviceName": {
+          "type": "string",
+          "description": "Human-readable Android device manufacturer and model string."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-validated Firestore timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "payloadJson",
+        "updatedAtMillis",
+        "tradeCount",
+        "deviceName",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/sync_state/{docId}": {
+      "schema": {
+        "$ref": "#/entities/CloudSyncSnapshot"
+      },
+      "description": "Per-user private cloud sync document (docId fixed to 'latest'). Strictly readable and writable only by the authenticated owner (request.auth.uid == userId)."
+    }
+  }
+}
