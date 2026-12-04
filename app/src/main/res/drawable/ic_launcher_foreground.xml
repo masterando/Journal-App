@@ -1,8 +1,36 @@
 <?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item
-        android:width="66dp"
-        android:height="66dp"
-        android:drawable="@drawable/ic_app_logo"
-        android:gravity="center" />
-</layer-list>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- 2-candlestick monochrome mark centered cleanly within the 66dp Adaptive Icon safe zone -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.78"
+        android:scaleY="0.78">
+
+        <!-- Left Candlestick (lower): matte black body with crisp white outline & wicks -->
+        <path
+            android:strokeColor="#F4F4F5"
+            android:strokeWidth="2.8"
+            android:pathData="M42,30 L42,40 M42,78 L42,88" />
+        <path
+            android:fillColor="#09090B"
+            android:strokeColor="#F4F4F5"
+            android:strokeWidth="2.8"
+            android:strokeLineJoin="miter"
+            android:pathData="M35.4,41.4 L48.6,41.4 L48.6,76.6 L35.4,76.6 Z" />
+
+        <!-- Right Candlestick (higher): solid crisp white body & wicks -->
+        <path
+            android:strokeColor="#F4F4F5"
+            android:strokeWidth="2.8"
+            android:pathData="M66,20 L66,30 M66,68 L66,78" />
+        <path
+            android:fillColor="#F4F4F5"
+            android:pathData="M58,30 L74,30 L74,68 L58,68 Z" />
+    </group>
+</vector>

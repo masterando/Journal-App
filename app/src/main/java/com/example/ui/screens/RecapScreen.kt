@@ -15,10 +15,12 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -34,13 +36,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.TrendingDown
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
-import androidx.compose.material.icons.filled.AccountBalance
-import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.LocalOffer
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.ui.draw.clip
@@ -49,6 +47,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -66,7 +65,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -76,17 +74,20 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.R
 import com.example.data.AccountEntity
 import com.example.data.DateRangePreset
 import com.example.data.MarketFilter
+import com.example.data.MarketType
+import com.example.data.MtmUpdateEntity
 import com.example.data.TradeEntity
+import com.example.data.TradeStatus
 import com.example.domain.AnalyticsEngine
 import com.example.domain.DetailedStatistics
 import com.example.domain.RecapAnalytics
 import com.example.domain.SummaryMetrics
 import com.example.ui.AiReviewUiState
 import com.example.ui.Formatters
+import com.example.ui.JournalViewModel
 import com.example.ui.LocalPrivacyMode
 import com.example.ui.RecapFilterState
 import com.example.ui.components.AccountBalanceChartCard
@@ -94,6 +95,7 @@ import com.example.ui.components.CompactDropdownItem
 import com.example.ui.components.CompactDropdownMenu
 import com.example.ui.components.DateOnlyPickerDialog
 import com.example.ui.components.DisciplinePsychologyChartCard
+import com.example.ui.components.ExecutionGradePnlChartCard
 import com.example.ui.components.GainLossGroupedBarChartCard
 import com.example.ui.components.MonthlyPnlCalendarHeatmapCard
 import com.example.ui.components.PairBreakdownDonutChartCard
@@ -101,7 +103,6 @@ import com.example.ui.components.SegmentedTabBar
 import com.example.ui.components.SessionPerformanceChartCard
 import com.example.ui.components.StrategyBreakdownChartCard
 import com.example.ui.components.TagBreakdownChartCard
-import com.example.ui.components.TradingCard
 import com.example.ui.theme.LocalTradingColors
 import com.example.ui.theme.MonoTypography
 import java.util.Calendar
@@ -118,7 +119,8 @@ fun RecapScreen(
     portfolioAiReviewState: AiReviewUiState,
     onOpenAiCoach: () -> Unit,
     onUpdateFilter: ((RecapFilterState) -> RecapFilterState) -> Unit,
-    onOpenManageCapital: () -> Unit,
+    @Suppress("UNUSED_PARAMETER") onOpenManageCapital: () -> Unit,
+    mtmUpdatesByTradeId: Map<Long, List<MtmUpdateEntity>> = emptyMap(),
     sessionTimezone: String = Formatters.sessionTimezone,
     topPadding: Dp = 10.dp,
     bottomPadding: Dp = 96.dp,
@@ -147,6 +149,31 @@ fun RecapScreen(
             monthZeroBased = calMonth,
             selectedTags = filter.selectedTags
         )
+    }
+
+    val filteredClosedTrades = remember(allTrades, accounts, filter) {
+        val scopedAccountIds = if (filter.accountId == null) {
+            accounts.map { it.id }.toSet()
+        } else {
+            setOf(filter.accountId)
+        }
+        val (startMs, endMs) = JournalViewModel.resolveDateBounds(
+            filter.datePreset,
+            filter.customStartMillis,
+            filter.customEndMillis
+        )
+        allTrades.filter { t ->
+            t.status != TradeStatus.RUN.name &&
+                t.accountId in scopedAccountIds &&
+                when (filter.marketFilter) {
+                    MarketFilter.ALL -> true
+                    MarketFilter.FUTURE -> t.marketType == MarketType.FUTURE.name
+                    MarketFilter.SPOT -> t.marketType == MarketType.SPOT.name
+                } &&
+                t.hasAnyTag(filter.selectedTags) &&
+                (startMs == null || t.openTimeMillis >= startMs) &&
+                (endMs == null || t.openTimeMillis <= endMs)
+        }
     }
 
     val mergedTagOptions = remember(availableTags, filter.selectedTags) {
@@ -281,26 +308,6 @@ fun RecapScreen(
                                     maxLines = 1
                                 )
                             }
-                        }
-                    }
-
-                    // Capital / Wallet Icon Button
-                    Surface(
-                        onClick = onOpenManageCapital,
-                        shape = RoundedCornerShape(12.dp),
-                        color = colors.surface,
-                        border = BorderStroke(0.8.dp, colors.border),
-                        modifier = Modifier
-                            .size(40.dp)
-                            .testTag("manage_capital_button")
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Default.AccountBalanceWallet,
-                                contentDescription = stringResource(R.string.cd_manage_capital),
-                                tint = colors.textSecondary,
-                                modifier = Modifier.size(18.dp)
-                            )
                         }
                     }
                 }
@@ -646,7 +653,11 @@ fun RecapScreen(
 
                         1 -> {
                             // ANALYTICS: Monthly Gain vs Loss, Strategy Breakdown, Custom Tag Breakdown, Pair Donut, Session Performance
-                            GainLossGroupedBarChartCard(data = analytics.monthlyGainLoss)
+                            GainLossGroupedBarChartCard(
+                                data = analytics.monthlyGainLoss,
+                                closedTrades = filteredClosedTrades,
+                                mtmUpdatesByTradeId = mtmUpdatesByTradeId
+                            )
 
                             StrategyBreakdownChartCard(strategies = analytics.strategyBreakdown)
 
@@ -660,15 +671,20 @@ fun RecapScreen(
 
                             SessionPerformanceChartCard(
                                 sessions = analytics.sessionPerformanceStats,
+                                closedTrades = filteredClosedTrades,
                                 sessionTimezone = sessionTimezone
                             )
                         }
 
                         else -> {
-                            // PSYCHOLOGY: Discipline & Psychology Breakdown, Monthly PnL Calendar Heatmap
+                            // PSYCHOLOGY: Discipline & Psychology Breakdown, Execution Grade vs. PnL, Monthly PnL Calendar Heatmap
                             DisciplinePsychologyChartCard(
                                 ruleStats = analytics.ruleDisciplineStats,
                                 emotionStats = analytics.emotionBeforeStats
+                            )
+
+                            ExecutionGradePnlChartCard(
+                                closedTrades = filteredClosedTrades
                             )
 
                             MonthlyPnlCalendarHeatmapCard(
@@ -759,167 +775,186 @@ private fun RecapSummaryCard(
     }
     val winRateColor = if (stats.winRatePercent >= 50.0) colors.profit else colors.gold
 
-    Column(
+    val gridDividerColor = Color.White.copy(alpha = 0.08f)
+
+    Surface(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        shape = RoundedCornerShape(20.dp),
+        color = Color(0xFF1A1A20),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f))
     ) {
-        // Hero Bento Card: Ending Balance + % pill
-        TradingCard(
-            borderColor = colors.gold.copy(alpha = 0.35f),
-            contentPadding = PaddingValues(18.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Top section: Ending Balance + % pill
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(18.dp)
             ) {
-                Text(
-                    text = if (selectedTags.isNotEmpty()) "TAG-FILTERED BALANCE" else "ENDING BALANCE",
-                    style = MonoTypography.Tiny.copy(
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.7.sp
-                    ),
-                    color = colors.gold
-                )
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = if (summary.percentChange >= 0) colors.profitContainer else colors.lossContainer
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = Formatters.formatPercent(summary.percentChange, showSign = true),
-                        style = MonoTypography.Small.copy(fontWeight = FontWeight.Bold),
-                        color = gainColor,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        maxLines = 1
+                        text = if (selectedTags.isNotEmpty()) "TAG-FILTERED BALANCE" else "ENDING BALANCE",
+                        style = MonoTypography.Tiny.copy(
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.7.sp
+                        ),
+                        color = colors.gold
                     )
-                }
-            }
-
-            if (selectedTags.isNotEmpty()) {
-                Spacer(Modifier.height(6.dp))
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = colors.goldContainer,
-                    border = BorderStroke(0.75.dp, colors.gold.copy(alpha = 0.40f))
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = if (summary.percentChange >= 0) colors.profitContainer else colors.lossContainer
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.LocalOffer,
-                            contentDescription = null,
-                            tint = colors.gold,
-                            modifier = Modifier.size(12.dp)
-                        )
                         Text(
-                            text = "Filtered: ${selectedTags.joinToString(", ") { "#$it" }}",
-                            style = MonoTypography.Tiny.copy(fontWeight = FontWeight.SemiBold),
-                            color = colors.gold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            text = Formatters.formatPercent(summary.percentChange, showSign = true),
+                            style = MonoTypography.Small.copy(fontWeight = FontWeight.Bold),
+                            color = gainColor,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                if (selectedTags.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = colors.goldContainer,
+                        border = BorderStroke(0.75.dp, colors.gold.copy(alpha = 0.40f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.LocalOffer,
+                                contentDescription = null,
+                                tint = colors.gold,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = "Filtered: ${selectedTags.joinToString(", ") { "#$it" }}",
+                                style = MonoTypography.Tiny.copy(fontWeight = FontWeight.SemiBold),
+                                color = colors.gold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(8.dp))
+
+                Text(
+                    text = Formatters.formatUsd(displayEndingBalance, masked = isPrivacyMode),
+                    style = MonoTypography.Large.copy(fontSize = 31.sp, fontWeight = FontWeight.Bold),
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                if (summary.totalDeposit > 0.0 || summary.totalWithdrawal > 0.0) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Dep ${Formatters.formatCompactUsd(summary.totalDeposit, masked = isPrivacyMode)}",
+                            style = MonoTypography.Tiny.copy(fontWeight = FontWeight.Medium),
+                            color = colors.profit
+                        )
+                        Text("·", style = MonoTypography.Tiny, color = colors.textMuted)
+                        Text(
+                            text = "Wd ${Formatters.formatCompactUsd(summary.totalWithdrawal, masked = isPrivacyMode)}",
+                            style = MonoTypography.Tiny.copy(fontWeight = FontWeight.Medium),
+                            color = colors.loss
                         )
                     }
                 }
             }
 
-            Spacer(Modifier.height(8.dp))
-
-            Text(
-                text = Formatters.formatUsd(displayEndingBalance, masked = isPrivacyMode),
-                style = MonoTypography.Large.copy(fontSize = 31.sp, fontWeight = FontWeight.Bold),
-                color = colors.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+            HorizontalDivider(
+                thickness = 1.dp,
+                color = gridDividerColor
             )
 
-            if (summary.totalDeposit > 0.0 || summary.totalWithdrawal > 0.0) {
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Dep ${Formatters.formatCompactUsd(summary.totalDeposit, masked = isPrivacyMode)}",
-                        style = MonoTypography.Tiny.copy(fontWeight = FontWeight.Medium),
-                        color = colors.profit
-                    )
-                    Text("·", style = MonoTypography.Tiny, color = colors.textMuted)
-                    Text(
-                        text = "Wd ${Formatters.formatCompactUsd(summary.totalWithdrawal, masked = isPrivacyMode)}",
-                        style = MonoTypography.Tiny.copy(fontWeight = FontWeight.Medium),
-                        color = colors.loss
-                    )
-                }
+            // Middle Row: Starting Balance | Total Gain/Loss
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min)
+            ) {
+                RecapBentoMetricTile(
+                    label = "STARTING BALANCE",
+                    value = Formatters.formatUsd(summary.startingBalance, masked = isPrivacyMode),
+                    valueColor = colors.textPrimary,
+                    subtitle = "${stats.totalTrades} total trades",
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                )
+                VerticalDivider(
+                    modifier = Modifier.fillMaxHeight(),
+                    thickness = 1.dp,
+                    color = gridDividerColor
+                )
+                RecapBentoMetricTile(
+                    label = "TOTAL GAIN / LOSS",
+                    value = Formatters.formatUsd(displayTotalGainLoss, showSign = true, masked = isPrivacyMode),
+                    valueColor = gainColor,
+                    subtitle = Formatters.formatPercent(summary.percentChange, showSign = true),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                )
             }
-        }
 
-        // 2x2 Bento Tile Grid: Starting Balance, Total Gain/Loss, Win Rate, Profit Factor
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            RecapBentoMetricTile(
-                icon = Icons.Default.AccountBalance,
-                iconTint = colors.gold,
-                iconContainer = colors.goldContainer,
-                label = "STARTING BALANCE",
-                value = Formatters.formatUsd(summary.startingBalance, masked = isPrivacyMode),
-                valueColor = colors.textPrimary,
-                subtitle = "${stats.totalTrades} total trades",
-                modifier = Modifier.weight(1f)
+            HorizontalDivider(
+                thickness = 1.dp,
+                color = gridDividerColor
             )
-            RecapBentoMetricTile(
-                icon = if (summary.totalGainLoss >= 0) Icons.AutoMirrored.Filled.TrendingUp else Icons.AutoMirrored.Filled.TrendingDown,
-                iconTint = gainColor,
-                iconContainer = if (summary.totalGainLoss >= 0) colors.profitContainer else colors.lossContainer,
-                label = "TOTAL GAIN / LOSS",
-                value = Formatters.formatUsd(displayTotalGainLoss, showSign = true, masked = isPrivacyMode),
-                valueColor = gainColor,
-                subtitle = Formatters.formatPercent(summary.percentChange, showSign = true),
-                modifier = Modifier.weight(1f)
-            )
-        }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            RecapBentoMetricTile(
-                icon = Icons.Default.EmojiEvents,
-                iconTint = winRateColor,
-                iconContainer = if (stats.winRatePercent >= 50.0) colors.profitContainer else colors.goldContainer,
-                label = "WIN RATE",
-                value = String.format(Locale.US, "%.1f%%", stats.winRatePercent),
-                valueColor = winRateColor,
-                subtitle = "${stats.wins}W · ${stats.losses}L · ${stats.breakevens}BE",
-                modifier = Modifier.weight(1f)
-            )
-            RecapBentoMetricTile(
-                icon = Icons.Default.Bolt,
-                iconTint = pfColor,
-                iconContainer = when {
-                    stats.profitFactor.isInfinite() || stats.profitFactor >= 1.5 -> colors.profitContainer
-                    stats.profitFactor >= 1.0 -> colors.goldContainer
-                    else -> colors.lossContainer
-                },
-                label = "PROFIT FACTOR",
-                value = pfText,
-                valueColor = pfColor,
-                subtitle = "Exp ${Formatters.formatR(stats.expectancyR)}",
-                modifier = Modifier.weight(1f)
-            )
+            // Bottom Row: Win Rate | Profit Factor
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min)
+            ) {
+                RecapBentoMetricTile(
+                    label = "WIN RATE",
+                    value = String.format(Locale.US, "%.1f%%", stats.winRatePercent),
+                    valueColor = winRateColor,
+                    subtitle = "${stats.wins}W · ${stats.losses}L · ${stats.breakevens}BE",
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                )
+                VerticalDivider(
+                    modifier = Modifier.fillMaxHeight(),
+                    thickness = 1.dp,
+                    color = gridDividerColor
+                )
+                RecapBentoMetricTile(
+                    label = "PROFIT FACTOR",
+                    value = pfText,
+                    valueColor = pfColor,
+                    subtitle = "Exp ${Formatters.formatR(stats.expectancyR)}",
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                )
+            }
         }
     }
 }
 
 @Composable
 private fun RecapBentoMetricTile(
-    icon: ImageVector,
-    iconTint: Color,
-    iconContainer: Color,
     label: String,
     value: String,
     valueColor: Color,
@@ -927,61 +962,44 @@ private fun RecapBentoMetricTile(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalTradingColors.current
-    Surface(
-        modifier = modifier.defaultMinSize(minHeight = 132.dp),
-        shape = RoundedCornerShape(22.dp),
-        color = colors.surface,
-        border = BorderStroke(0.8.dp, colors.border)
+    Column(
+        modifier = modifier
+            .defaultMinSize(minHeight = 104.dp)
+            .padding(horizontal = 16.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(32.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(iconContainer),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = iconTint,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(
-                    text = label,
-                    style = MonoTypography.Tiny.copy(
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.5.sp
-                    ),
-                    color = colors.textMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = value,
-                    style = MonoTypography.Large.copy(
-                        fontSize = 19.sp,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = valueColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
+        Text(
+            text = label,
+            style = MonoTypography.Tiny.copy(
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.5.sp
+            ),
+            color = colors.textMuted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = value,
+            style = MonoTypography.Large.copy(
+                fontSize = 21.sp,
+                lineHeight = 25.sp,
+                fontWeight = FontWeight.Bold
+            ),
+            color = valueColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Medium
+            ),
+            color = colors.textSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 

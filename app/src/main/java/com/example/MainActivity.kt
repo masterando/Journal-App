@@ -95,6 +95,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -768,6 +769,7 @@ private fun TradeLedgerApp(
                                     manageCapitalFullScreen = false
                                     showManageCapital = true
                                 },
+                                mtmUpdatesByTradeId = mtmUpdatesByTradeId,
                                 sessionTimezone = sessionTimezone,
                                 topPadding = topContentPadding,
                                 bottomPadding = bottomContentPadding
@@ -1672,9 +1674,8 @@ private fun AppLockOverlay(
                 Image(
                     painter = painterResource(id = R.drawable.ic_app_logo),
                     contentDescription = stringResource(R.string.app_name),
-                    modifier = Modifier
-                        .size(72.dp)
-                        .clip(RoundedCornerShape(20.dp))
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(64.dp)
                 )
 
                 Surface(
@@ -1868,9 +1869,8 @@ private fun FloatingTopBarPill(
                     Image(
                         painter = painterResource(id = R.drawable.ic_app_logo),
                         contentDescription = stringResource(R.string.app_name),
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(11.dp))
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.size(36.dp)
                     )
                     Spacer(Modifier.width(10.dp))
                     Column(

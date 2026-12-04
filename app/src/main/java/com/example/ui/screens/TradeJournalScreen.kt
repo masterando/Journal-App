@@ -22,10 +22,12 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -42,11 +44,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.TrendingDown
-import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.FilterAltOff
 import androidx.compose.material.icons.filled.Search
@@ -62,6 +61,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -75,7 +75,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -266,7 +265,7 @@ fun TradeJournalScreen(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topPadding, bottom = bottomPadding),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-            // 2 Equal-Width Bento Square Summary Tiles
+            // Unified Neutral Obsidian Top KPI Summary Container
             item(key = "journal_summary_strip", contentType = "summary_strip") {
                 val pnlPositive = realizedPnl >= 0.0
                 val mtmColor = when {
@@ -281,62 +280,73 @@ fun TradeJournalScreen(
                     openCount > 0 -> "No MTM logged"
                     else -> "No open positions"
                 }
-                Row(
+                Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    shape = RoundedCornerShape(20.dp),
+                    color = Color(0xFF1A1A20),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f))
                 ) {
-                    JournalBentoSummaryTile(
-                        icon = if (pnlPositive) Icons.AutoMirrored.Filled.TrendingUp else Icons.AutoMirrored.Filled.TrendingDown,
-                        iconTint = if (pnlPositive) colors.profit else colors.loss,
-                        iconContainer = if (pnlPositive) colors.profitContainer else colors.lossContainer,
-                        label = "REALIZED PNL",
-                        value = Formatters.formatUsd(realizedPnl, showSign = true, masked = isPrivacyMode),
-                        valueColor = if (pnlPositive) colors.profit else colors.loss,
-                        subtitle = "${trades.size} ${marketType.label} trades",
-                        subtitleColor = colors.textSecondary,
-                        modifier = Modifier.weight(1f)
-                    )
-                    JournalBentoSummaryTile(
-                        icon = Icons.Default.Bolt,
-                        iconTint = colors.gold,
-                        iconContainer = colors.goldContainer,
-                        label = "ACTIVE POSITIONS",
-                        value = "$openCount Open",
-                        valueColor = if (openCount > 0) colors.textPrimary else colors.textSecondary,
-                        subtitle = mtmSubtitle,
-                        subtitleColor = mtmColor,
-                        trailingTopAction = if (openCount > 0) {
-                            {
-                                Surface(
-                                    onClick = { if (!isSyncingAllMtm) onSyncAllOpenMtm() },
-                                    shape = RoundedCornerShape(9.dp),
-                                    color = colors.surfaceElevated,
-                                    border = BorderStroke(0.8.dp, colors.border),
-                                    modifier = Modifier
-                                        .size(28.dp)
-                                        .testTag("sync_all_mtm_${marketType.name.lowercase()}")
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        if (isSyncingAllMtm) {
-                                            CircularProgressIndicator(
-                                                modifier = Modifier.size(14.dp),
-                                                strokeWidth = 1.6.dp,
-                                                color = colors.gold
-                                            )
-                                        } else {
-                                            Icon(
-                                                imageVector = Icons.Default.Sync,
-                                                contentDescription = "Sync live prices for active positions",
-                                                tint = colors.textSecondary,
-                                                modifier = Modifier.size(15.dp)
-                                            )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Min)
+                    ) {
+                        JournalBentoSummaryTile(
+                            label = "REALIZED PNL",
+                            value = Formatters.formatUsd(realizedPnl, showSign = true, masked = isPrivacyMode),
+                            valueColor = if (pnlPositive) colors.profit else colors.loss,
+                            subtitle = "${trades.size} ${marketType.label} trades",
+                            subtitleColor = colors.textSecondary,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                        )
+                        VerticalDivider(
+                            modifier = Modifier.fillMaxHeight(),
+                            thickness = 1.dp,
+                            color = Color.White.copy(alpha = 0.08f)
+                        )
+                        JournalBentoSummaryTile(
+                            label = "ACTIVE POSITIONS",
+                            value = "$openCount Open",
+                            valueColor = if (openCount > 0) colors.textPrimary else colors.textSecondary,
+                            subtitle = mtmSubtitle,
+                            subtitleColor = mtmColor,
+                            trailingTopAction = if (openCount > 0) {
+                                {
+                                    Surface(
+                                        onClick = { if (!isSyncingAllMtm) onSyncAllOpenMtm() },
+                                        shape = RoundedCornerShape(9.dp),
+                                        color = colors.surfaceElevated,
+                                        border = BorderStroke(0.8.dp, colors.border),
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .testTag("sync_all_mtm_${marketType.name.lowercase()}")
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            if (isSyncingAllMtm) {
+                                                CircularProgressIndicator(
+                                                    modifier = Modifier.size(14.dp),
+                                                    strokeWidth = 1.6.dp,
+                                                    color = colors.gold
+                                                )
+                                            } else {
+                                                Icon(
+                                                    imageVector = Icons.Default.Sync,
+                                                    contentDescription = "Sync live prices for active positions",
+                                                    tint = colors.textSecondary,
+                                                    modifier = Modifier.size(15.dp)
+                                                )
+                                            }
                                         }
                                     }
                                 }
-                            }
-                        } else null,
-                        modifier = Modifier.weight(1f)
-                    )
+                            } else null,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                        )
+                    }
                 }
             }
 
@@ -725,9 +735,6 @@ fun TradeJournalScreen(
 
 @Composable
 private fun JournalBentoSummaryTile(
-    icon: ImageVector,
-    iconTint: Color,
-    iconContainer: Color,
     label: String,
     value: String,
     valueColor: Color,
@@ -737,67 +744,63 @@ private fun JournalBentoSummaryTile(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalTradingColors.current
-    Surface(
-        modifier = modifier.defaultMinSize(minHeight = 132.dp),
-        shape = RoundedCornerShape(22.dp),
-        color = colors.surface,
-        border = BorderStroke(0.8.dp, colors.border)
+    var valueFontSize by remember(value) { mutableStateOf(22.sp) }
+
+    Column(
+        modifier = modifier
+            .defaultMinSize(minHeight = 112.dp)
+            .padding(horizontal = 15.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 28.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(11.dp))
-                        .background(iconContainer),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = iconTint,
-                        modifier = Modifier.size(18.dp)
-                    )
+            Text(
+                text = label,
+                style = MonoTypography.Tiny.copy(
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.5.sp
+                ),
+                color = colors.textMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            trailingTopAction?.invoke()
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(
+                text = value,
+                style = MonoTypography.Large.copy(
+                    fontSize = valueFontSize,
+                    lineHeight = (valueFontSize.value + 4f).sp,
+                    fontWeight = FontWeight.Bold
+                ),
+                color = valueColor,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                onTextLayout = { result ->
+                    if ((result.didOverflowWidth || result.hasVisualOverflow) && valueFontSize > 14.sp) {
+                        valueFontSize = (valueFontSize.value - 1f).sp
+                    }
                 }
-                trailingTopAction?.invoke()
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(
-                    text = label,
-                    style = MonoTypography.Tiny.copy(
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.6.sp
-                    ),
-                    color = colors.textMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = value,
-                    style = MonoTypography.Large.copy(
-                        fontSize = 19.sp,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = valueColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                    color = subtitleColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium
+                ),
+                color = subtitleColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

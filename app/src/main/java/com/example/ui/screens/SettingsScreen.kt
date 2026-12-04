@@ -15,6 +15,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -48,7 +50,6 @@ import androidx.compose.material.icons.filled.AttachMoney
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudDownload
@@ -68,8 +69,6 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Storage
-import androidx.compose.material.icons.filled.Style
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material.icons.filled.Visibility
@@ -85,6 +84,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -1352,278 +1352,262 @@ private fun SettingsGuardrailsSubScreen(
         pendingSaveSettings = null
     }
 
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+
     Box(modifier = Modifier.fillMaxSize()) {
-    Column(modifier = Modifier.fillMaxSize()) {
-        SettingsTopHeader(
-            title = "Risk Limit",
-            onBack = onBack
-        )
+        Column(modifier = Modifier.fillMaxSize()) {
+            SettingsBorderlessBackRow(onBack = onBack)
 
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            TradingCard(contentPadding = PaddingValues(16.dp)) {
-                if (isEditLocked) {
-                    RiskLimitLockBanner(
-                        lockEndMillis = lockEndMillis,
-                        onLockExpired = { isEditLocked = false }
-                    )
-                    Spacer(Modifier.height(14.dp))
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            ) {
+                val viewportHeight = maxHeight
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
                 ) {
-                    Box(
+                    Column(
                         modifier = Modifier
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(11.dp))
-                            .background(colors.surfaceElevated),
-                        contentAlignment = Alignment.Center
+                            .fillMaxWidth()
+                            .heightIn(min = viewportHeight)
+                            .padding(horizontal = 20.dp, vertical = 20.dp),
+                        verticalArrangement = Arrangement.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Shield,
-                            contentDescription = null,
-                            tint = colors.gold,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
+                        if (isEditLocked) {
+                            RiskLimitLockBanner(
+                                lockEndMillis = lockEndMillis,
+                                onLockExpired = { isEditLocked = false }
+                            )
+                            Spacer(Modifier.height(18.dp))
+                        }
+
                         Text(
-                            text = "Position & Loss Limits",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = colors.textPrimary,
-                            maxLines = 1
+                            text = "Risk Limit",
+                            style = MaterialTheme.typography.headlineMedium.copy(
+                                fontSize = 26.sp,
+                                lineHeight = 32.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = colors.textPrimary
                         )
+                        Spacer(Modifier.height(6.dp))
                         Text(
                             text = "Customize default risk, daily/weekly caps & cool-down timer",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.textSecondary,
-                            maxLines = 2
+                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
+                            color = colors.textSecondary
                         )
+
+                        Spacer(Modifier.height(22.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.Bottom
+                        ) {
+                            SettingsLabeledNumberField(
+                                label = "Default Risk",
+                                value = defaultRiskText,
+                                onValueChange = { defaultRiskText = it },
+                                suffix = "%",
+                                keyboardType = KeyboardType.Decimal,
+                                enabled = !isEditLocked,
+                                testTag = "guardrail_default_risk_input",
+                                modifier = Modifier.weight(1f)
+                            )
+                            SettingsLabeledNumberField(
+                                label = "Max Trades / Day",
+                                value = maxTradesPerDayText,
+                                onValueChange = { maxTradesPerDayText = it },
+                                keyboardType = KeyboardType.Number,
+                                enabled = !isEditLocked,
+                                testTag = "guardrail_max_trades_day_input",
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+
+                        Spacer(Modifier.height(14.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.Bottom
+                        ) {
+                            SettingsLabeledNumberField(
+                                label = "Daily Max Loss",
+                                value = dailyLossText,
+                                onValueChange = { dailyLossText = it },
+                                suffix = "%",
+                                keyboardType = KeyboardType.Decimal,
+                                enabled = !isEditLocked,
+                                testTag = "guardrail_daily_loss_input",
+                                modifier = Modifier.weight(1f)
+                            )
+                            SettingsLabeledNumberField(
+                                label = "Daily Max Profit",
+                                value = dailyProfitText,
+                                onValueChange = { dailyProfitText = it },
+                                suffix = "%",
+                                keyboardType = KeyboardType.Decimal,
+                                enabled = !isEditLocked,
+                                testTag = "guardrail_daily_profit_input",
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+
+                        Spacer(Modifier.height(14.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.Bottom
+                        ) {
+                            SettingsLabeledNumberField(
+                                label = "Weekly Max Loss",
+                                value = weeklyLossText,
+                                onValueChange = { weeklyLossText = it },
+                                suffix = "%",
+                                keyboardType = KeyboardType.Decimal,
+                                enabled = !isEditLocked,
+                                testTag = "guardrail_weekly_loss_input",
+                                modifier = Modifier.weight(1f)
+                            )
+                            SettingsLabeledNumberField(
+                                label = "Weekly Max Profit",
+                                value = weeklyProfitText,
+                                onValueChange = { weeklyProfitText = it },
+                                suffix = "%",
+                                keyboardType = KeyboardType.Decimal,
+                                enabled = !isEditLocked,
+                                testTag = "guardrail_weekly_profit_input",
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+
+                        Spacer(Modifier.height(14.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.Bottom
+                        ) {
+                            SettingsLabeledNumberField(
+                                label = "Max Active Futures",
+                                value = maxActiveFuturesText,
+                                onValueChange = { maxActiveFuturesText = it },
+                                keyboardType = KeyboardType.Number,
+                                enabled = !isEditLocked,
+                                testTag = "guardrail_max_active_futures_input",
+                                modifier = Modifier.weight(1f)
+                            )
+                            SettingsLabeledNumberField(
+                                label = "Cool-Down Duration",
+                                value = cooldownHoursText,
+                                onValueChange = { cooldownHoursText = it },
+                                suffix = "hrs",
+                                keyboardType = KeyboardType.Number,
+                                enabled = !isEditLocked,
+                                testTag = "guardrail_cooldown_hours_input",
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+
+                        Spacer(Modifier.height(14.dp))
+
+                        SettingsLabeledNumberField(
+                            label = "Consecutive Losses for Cool-Down",
+                            value = consecutiveLossesText,
+                            onValueChange = { consecutiveLossesText = it },
+                            suffix = "losses",
+                            keyboardType = KeyboardType.Number,
+                            enabled = !isEditLocked,
+                            testTag = "guardrail_consecutive_losses_input",
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        Spacer(Modifier.height(22.dp))
+
+                        Row(
+                            modifier = Modifier.align(Alignment.End),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    focusManager.clearFocus()
+                                    keyboardController?.hide()
+                                    pendingSaveIsDefaults = true
+                                    pendingSaveSettings = RiskGuardrailSettings()
+                                },
+                                enabled = !isEditLocked,
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 46.dp)
+                                    .graphicsLayer { alpha = if (isEditLocked) 0.45f else 1f }
+                                    .testTag("reset_guardrail_settings_button"),
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, colors.border),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Refresh,
+                                    contentDescription = null,
+                                    tint = if (isEditLocked) colors.textMuted else colors.textSecondary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    "Defaults",
+                                    color = if (isEditLocked) colors.textMuted else colors.textSecondary,
+                                    maxLines = 1
+                                )
+                            }
+
+                            Button(
+                                onClick = {
+                                    focusManager.clearFocus()
+                                    keyboardController?.hide()
+                                    val updated = RiskGuardrailSettings(
+                                        defaultRiskPercent = (defaultRiskText.toDoubleOrNull() ?: guardrailSettings.defaultRiskPercent).coerceIn(0.1, 100.0),
+                                        dailyLossLimitPct = (dailyLossText.toDoubleOrNull() ?: guardrailSettings.dailyLossLimitPct).coerceIn(0.1, 100.0),
+                                        dailyProfitLimitPct = (dailyProfitText.toDoubleOrNull() ?: guardrailSettings.dailyProfitLimitPct).coerceIn(0.1, 1000.0),
+                                        weeklyLossLimitPct = (weeklyLossText.toDoubleOrNull() ?: guardrailSettings.weeklyLossLimitPct).coerceIn(0.1, 100.0),
+                                        weeklyProfitLimitPct = (weeklyProfitText.toDoubleOrNull() ?: guardrailSettings.weeklyProfitLimitPct).coerceIn(0.1, 1000.0),
+                                        maxActiveFutures = (maxActiveFuturesText.toIntOrNull() ?: guardrailSettings.maxActiveFutures).coerceAtLeast(1),
+                                        maxTradesPerDay = (maxTradesPerDayText.toIntOrNull() ?: guardrailSettings.maxTradesPerDay).coerceAtLeast(1),
+                                        cooldownHoursAfterLosses = (cooldownHoursText.toIntOrNull() ?: guardrailSettings.cooldownHoursAfterLosses).coerceAtLeast(0),
+                                        consecutiveLossesForCooldown = (consecutiveLossesText.toIntOrNull() ?: guardrailSettings.consecutiveLossesForCooldown).coerceAtLeast(1)
+                                    )
+                                    pendingSaveIsDefaults = false
+                                    pendingSaveSettings = updated
+                                },
+                                enabled = !isEditLocked,
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 46.dp)
+                                    .graphicsLayer { alpha = if (isEditLocked) 0.45f else 1f }
+                                    .testTag("save_guardrail_settings_button"),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = colors.gold,
+                                    contentColor = colors.onAccent,
+                                    disabledContainerColor = colors.surfaceElevated,
+                                    disabledContentColor = colors.textMuted
+                                ),
+                                shape = RoundedCornerShape(14.dp),
+                                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp)
+                            ) {
+                                Text(
+                                    text = if (isEditLocked) "Locked (24h)" else "Save",
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                            }
+                        }
                     }
                 }
-
-                Spacer(Modifier.height(16.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.Bottom
-                ) {
-                    SettingsLabeledNumberField(
-                        label = "Default Risk",
-                        value = defaultRiskText,
-                        onValueChange = { defaultRiskText = it },
-                        suffix = "%",
-                        keyboardType = KeyboardType.Decimal,
-                        enabled = !isEditLocked,
-                        testTag = "guardrail_default_risk_input",
-                        modifier = Modifier.weight(1f)
-                    )
-                    SettingsLabeledNumberField(
-                        label = "Max Trades / Day",
-                        value = maxTradesPerDayText,
-                        onValueChange = { maxTradesPerDayText = it },
-                        keyboardType = KeyboardType.Number,
-                        enabled = !isEditLocked,
-                        testTag = "guardrail_max_trades_day_input",
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                Spacer(Modifier.height(12.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.Bottom
-                ) {
-                    SettingsLabeledNumberField(
-                        label = "Daily Max Loss",
-                        value = dailyLossText,
-                        onValueChange = { dailyLossText = it },
-                        suffix = "%",
-                        keyboardType = KeyboardType.Decimal,
-                        enabled = !isEditLocked,
-                        testTag = "guardrail_daily_loss_input",
-                        modifier = Modifier.weight(1f)
-                    )
-                    SettingsLabeledNumberField(
-                        label = "Daily Max Profit",
-                        value = dailyProfitText,
-                        onValueChange = { dailyProfitText = it },
-                        suffix = "%",
-                        keyboardType = KeyboardType.Decimal,
-                        enabled = !isEditLocked,
-                        testTag = "guardrail_daily_profit_input",
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                Spacer(Modifier.height(12.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.Bottom
-                ) {
-                    SettingsLabeledNumberField(
-                        label = "Weekly Max Loss",
-                        value = weeklyLossText,
-                        onValueChange = { weeklyLossText = it },
-                        suffix = "%",
-                        keyboardType = KeyboardType.Decimal,
-                        enabled = !isEditLocked,
-                        testTag = "guardrail_weekly_loss_input",
-                        modifier = Modifier.weight(1f)
-                    )
-                    SettingsLabeledNumberField(
-                        label = "Weekly Max Profit",
-                        value = weeklyProfitText,
-                        onValueChange = { weeklyProfitText = it },
-                        suffix = "%",
-                        keyboardType = KeyboardType.Decimal,
-                        enabled = !isEditLocked,
-                        testTag = "guardrail_weekly_profit_input",
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                Spacer(Modifier.height(12.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.Bottom
-                ) {
-                    SettingsLabeledNumberField(
-                        label = "Max Active Futures",
-                        value = maxActiveFuturesText,
-                        onValueChange = { maxActiveFuturesText = it },
-                        keyboardType = KeyboardType.Number,
-                        enabled = !isEditLocked,
-                        testTag = "guardrail_max_active_futures_input",
-                        modifier = Modifier.weight(1f)
-                    )
-                    SettingsLabeledNumberField(
-                        label = "Cool-Down Duration",
-                        value = cooldownHoursText,
-                        onValueChange = { cooldownHoursText = it },
-                        suffix = "hrs",
-                        keyboardType = KeyboardType.Number,
-                        enabled = !isEditLocked,
-                        testTag = "guardrail_cooldown_hours_input",
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                Spacer(Modifier.height(12.dp))
-
-                SettingsLabeledNumberField(
-                    label = "Consecutive Losses for Cool-Down",
-                    value = consecutiveLossesText,
-                    onValueChange = { consecutiveLossesText = it },
-                    suffix = "losses",
-                    keyboardType = KeyboardType.Number,
-                    enabled = !isEditLocked,
-                    testTag = "guardrail_consecutive_losses_input",
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-
-            Spacer(Modifier.height(8.dp))
-        }
-
-        // Sticky Bottom Footer with generous 24.dp bottom padding
-        val focusManager = LocalFocusManager.current
-        val keyboardController = LocalSoftwareKeyboardController.current
-        HorizontalDivider(thickness = 0.5.dp, color = colors.border)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(colors.background)
-                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            OutlinedButton(
-                onClick = {
-                    focusManager.clearFocus()
-                    keyboardController?.hide()
-                    pendingSaveIsDefaults = true
-                    pendingSaveSettings = RiskGuardrailSettings()
-                },
-                enabled = !isEditLocked,
-                modifier = Modifier
-                    .defaultMinSize(minHeight = 48.dp)
-                    .graphicsLayer { alpha = if (isEditLocked) 0.45f else 1f }
-                    .testTag("reset_guardrail_settings_button"),
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, colors.border),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
-            ) {
-                Icon(
-                    Icons.Default.Refresh,
-                    contentDescription = null,
-                    tint = if (isEditLocked) colors.textMuted else colors.textSecondary,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    "Defaults",
-                    color = if (isEditLocked) colors.textMuted else colors.textSecondary,
-                    maxLines = 1
-                )
-            }
-
-            Button(
-                onClick = {
-                    focusManager.clearFocus()
-                    keyboardController?.hide()
-                    val updated = RiskGuardrailSettings(
-                        defaultRiskPercent = (defaultRiskText.toDoubleOrNull() ?: guardrailSettings.defaultRiskPercent).coerceIn(0.1, 100.0),
-                        dailyLossLimitPct = (dailyLossText.toDoubleOrNull() ?: guardrailSettings.dailyLossLimitPct).coerceIn(0.1, 100.0),
-                        dailyProfitLimitPct = (dailyProfitText.toDoubleOrNull() ?: guardrailSettings.dailyProfitLimitPct).coerceIn(0.1, 1000.0),
-                        weeklyLossLimitPct = (weeklyLossText.toDoubleOrNull() ?: guardrailSettings.weeklyLossLimitPct).coerceIn(0.1, 100.0),
-                        weeklyProfitLimitPct = (weeklyProfitText.toDoubleOrNull() ?: guardrailSettings.weeklyProfitLimitPct).coerceIn(0.1, 1000.0),
-                        maxActiveFutures = (maxActiveFuturesText.toIntOrNull() ?: guardrailSettings.maxActiveFutures).coerceAtLeast(1),
-                        maxTradesPerDay = (maxTradesPerDayText.toIntOrNull() ?: guardrailSettings.maxTradesPerDay).coerceAtLeast(1),
-                        cooldownHoursAfterLosses = (cooldownHoursText.toIntOrNull() ?: guardrailSettings.cooldownHoursAfterLosses).coerceAtLeast(0),
-                        consecutiveLossesForCooldown = (consecutiveLossesText.toIntOrNull() ?: guardrailSettings.consecutiveLossesForCooldown).coerceAtLeast(1)
-                    )
-                    pendingSaveIsDefaults = false
-                    pendingSaveSettings = updated
-                },
-                enabled = !isEditLocked,
-                modifier = Modifier
-                    .weight(1f)
-                    .defaultMinSize(minHeight = 48.dp)
-                    .graphicsLayer { alpha = if (isEditLocked) 0.45f else 1f }
-                    .testTag("save_guardrail_settings_button"),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colors.gold,
-                    contentColor = colors.onAccent,
-                    disabledContainerColor = colors.surfaceElevated,
-                    disabledContentColor = colors.textMuted
-                ),
-                shape = RoundedCornerShape(14.dp),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
-            ) {
-                Text(
-                    text = if (isEditLocked) "Locked (24h)" else "Save",
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1
-                )
             }
         }
-    }
 
         // Centered Obsidian Bento Confirmation Overlay before committing 24h lock
         AnimatedVisibility(
@@ -1919,340 +1903,328 @@ private fun SettingsScalpSubScreen(
             .clearFocusOnTapOutside()
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            SettingsTopHeader(
-                title = "Scalp Settings",
-                onBack = onBack
-            )
+            SettingsBorderlessBackRow(onBack = onBack)
 
-            Column(
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .verticalScroll(rememberScrollState())
-                    .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                TradingCard(contentPadding = PaddingValues(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(RoundedCornerShape(11.dp))
-                                .background(colors.surfaceElevated),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Bolt,
-                                contentDescription = null,
-                                tint = colors.gold,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Scalp",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = colors.textPrimary,
-                                maxLines = 1
-                            )
-                            Text(
-                                text = "Default risk per trade & leverage used automatically in ScalpTrade",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.textSecondary,
-                                maxLines = 2
-                            )
-                        }
-                    }
-
-                    Spacer(Modifier.height(16.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.Bottom
-                    ) {
-                        SettingsLabeledNumberField(
-                            label = "Scalp Risk / Trade",
-                            value = riskText,
-                            onValueChange = { riskText = it },
-                            suffix = "%",
-                            keyboardType = KeyboardType.Decimal,
-                            testTag = "scalp_risk_percent_input",
-                            modifier = Modifier.weight(1f)
-                        )
-                        SettingsLabeledNumberField(
-                            label = "Scalp Leverage",
-                            value = leverageText,
-                            onValueChange = { leverageText = it },
-                            suffix = "x",
-                            keyboardType = KeyboardType.Decimal,
-                            testTag = "scalp_leverage_input",
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-
-                // Customizable Pre-Scalp Checklist Bento Card
-                TradingCard(
-                    contentPadding = PaddingValues(16.dp),
-                    modifier = Modifier.testTag("pre_scalp_checklist_settings_card")
+                val viewportHeight = maxHeight
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = viewportHeight)
+                            .padding(horizontal = 20.dp, vertical = 20.dp),
+                        verticalArrangement = Arrangement.Center
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(RoundedCornerShape(11.dp))
-                                .background(colors.surfaceElevated),
-                            contentAlignment = Alignment.Center
+                        Text(
+                            text = "Scalp Settings",
+                            style = MaterialTheme.typography.headlineMedium.copy(
+                                fontSize = 26.sp,
+                                lineHeight = 32.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = colors.textPrimary
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "Default risk per trade & leverage used automatically in ScalpTrade",
+                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
+                            color = colors.textSecondary
+                        )
+
+                        Spacer(Modifier.height(22.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.Bottom
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Checklist,
-                                contentDescription = null,
-                                tint = colors.textPrimary,
-                                modifier = Modifier.size(18.dp)
+                            SettingsLabeledNumberField(
+                                label = "Scalp Risk / Trade",
+                                value = riskText,
+                                onValueChange = { riskText = it },
+                                suffix = "%",
+                                keyboardType = KeyboardType.Decimal,
+                                testTag = "scalp_risk_percent_input",
+                                modifier = Modifier.weight(1f)
+                            )
+                            SettingsLabeledNumberField(
+                                label = "Scalp Leverage",
+                                value = leverageText,
+                                onValueChange = { leverageText = it },
+                                suffix = "x",
+                                keyboardType = KeyboardType.Decimal,
+                                testTag = "scalp_leverage_input",
+                                modifier = Modifier.weight(1f)
                             )
                         }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Pre-Scalp Checklist",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = colors.textPrimary,
-                                maxLines = 1
-                            )
-                            Text(
-                                text = "Rules shown in ScalpTrade before entry",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.textSecondary,
-                                maxLines = 2
-                            )
-                        }
-                        Surface(
-                            onClick = {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                focusManager.clearFocus()
-                                keyboardController?.hide()
-                                onSaveChecklist(
-                                    PreferencesManager.DEFAULT_SCALP_CHECKLIST_ITEMS,
-                                    "Pre-Scalp Checklist reset to defaults"
-                                )
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            color = colors.surfaceElevated,
-                            border = BorderStroke(0.6.dp, colors.border),
+
+                        Spacer(Modifier.height(22.dp))
+                        HorizontalDivider(thickness = 0.6.dp, color = Color.White.copy(alpha = 0.08f))
+                        Spacer(Modifier.height(20.dp))
+
+                        // Borderless Pre-Scalp Checklist Section
+                        Column(
                             modifier = Modifier
-                                .defaultMinSize(minHeight = 32.dp)
-                                .testTag("reset_scalp_checklist_defaults_button")
+                                .fillMaxWidth()
+                                .testTag("pre_scalp_checklist_settings_card")
                         ) {
-                            Box(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                contentAlignment = Alignment.Center
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = "Defaults",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = colors.textSecondary,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(Modifier.height(14.dp))
-
-                    val canDelete = scalpChecklistItems.size > 1
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = colors.surfaceElevated,
-                        border = BorderStroke(0.6.dp, colors.border.copy(alpha = 0.7f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            scalpChecklistItems.forEachIndexed { idx, ruleLabel ->
-                                Row(
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Pre-Scalp Checklist",
+                                        style = MaterialTheme.typography.titleMedium.copy(
+                                            fontSize = 17.sp,
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        color = colors.textPrimary,
+                                        maxLines = 1
+                                    )
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        text = "Rules shown in ScalpTrade before entry",
+                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                                        color = colors.textSecondary,
+                                        maxLines = 2
+                                    )
+                                }
+                                Surface(
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        focusManager.clearFocus()
+                                        keyboardController?.hide()
+                                        onSaveChecklist(
+                                            PreferencesManager.DEFAULT_SCALP_CHECKLIST_ITEMS,
+                                            "Pre-Scalp Checklist reset to defaults"
+                                        )
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = Color(0xFF16161B),
+                                    border = BorderStroke(0.6.dp, Color.White.copy(alpha = 0.10f)),
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
-                                        .testTag("scalp_checklist_item_row_$idx"),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        .defaultMinSize(minHeight = 32.dp)
+                                        .testTag("reset_scalp_checklist_defaults_button")
+                                ) {
+                                    Box(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "Defaults",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = colors.textSecondary,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+
+                            Spacer(Modifier.height(12.dp))
+
+                            val canDelete = scalpChecklistItems.size > 1
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                scalpChecklistItems.forEachIndexed { idx, ruleLabel ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 4.dp)
+                                            .testTag("scalp_checklist_item_row_$idx"),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = "${idx + 1}.",
+                                            style = MonoTypography.Small.copy(fontWeight = FontWeight.Bold),
+                                            color = colors.textMuted
+                                        )
+                                        Text(
+                                            text = ruleLabel,
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.Medium
+                                            ),
+                                            color = colors.textPrimary,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        IconButton(
+                                            onClick = {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                focusManager.clearFocus()
+                                                keyboardController?.hide()
+                                                editingRuleIndex = idx
+                                                editingRuleDraft = ruleLabel
+                                            },
+                                            modifier = Modifier
+                                                .size(40.dp)
+                                                .testTag("edit_scalp_rule_button_$idx")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Edit,
+                                                contentDescription = "Edit $ruleLabel",
+                                                tint = colors.textSecondary,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                if (canDelete) {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    val updated = scalpChecklistItems.toMutableList().apply {
+                                                        removeAt(idx)
+                                                    }
+                                                    onSaveChecklist(updated, "Scalp rule \"$ruleLabel\" removed")
+                                                }
+                                            },
+                                            enabled = canDelete,
+                                            modifier = Modifier
+                                                .size(40.dp)
+                                                .testTag("delete_scalp_rule_button_$idx")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.DeleteOutline,
+                                                contentDescription = "Delete $ruleLabel",
+                                                tint = if (canDelete) colors.loss.copy(alpha = 0.85f) else colors.textMuted.copy(alpha = 0.35f),
+                                                modifier = Modifier.size(17.dp)
+                                            )
+                                        }
+                                    }
+                                    if (idx < scalpChecklistItems.lastIndex) {
+                                        HorizontalDivider(
+                                            thickness = 0.5.dp,
+                                            color = Color.White.copy(alpha = 0.08f)
+                                        )
+                                    }
+                                }
+                            }
+
+                            Spacer(Modifier.height(14.dp))
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                OutlinedTextField(
+                                    value = newRuleText,
+                                    onValueChange = { newRuleText = it },
+                                    placeholder = {
+                                        Text(
+                                            text = "Add scalp rule...",
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
+                                            color = colors.textMuted
+                                        )
+                                    },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedContainerColor = Color(0xFF16161B),
+                                        unfocusedContainerColor = Color(0xFF16161B),
+                                        focusedBorderColor = colors.gold.copy(alpha = 0.75f),
+                                        unfocusedBorderColor = Color.White.copy(alpha = 0.10f),
+                                        focusedTextColor = colors.textPrimary,
+                                        unfocusedTextColor = colors.textPrimary,
+                                        cursorColor = colors.gold
+                                    ),
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                    keyboardActions = KeyboardActions(onDone = { submitNewRule() }),
+                                    textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Medium
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("add_scalp_rule_input")
+                                )
+                                Button(
+                                    onClick = { submitNewRule() },
+                                    enabled = newRuleText.trim().isNotEmpty(),
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = Color(0xFFF5F5F7),
+                                        contentColor = Color(0xFF0A0A0C),
+                                        disabledContainerColor = Color(0xFF16161B),
+                                        disabledContentColor = colors.textMuted
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
+                                    modifier = Modifier
+                                        .height(50.dp)
+                                        .testTag("add_scalp_rule_button")
                                 ) {
                                     Text(
-                                        text = "${idx + 1}.",
-                                        style = MonoTypography.Tiny.copy(fontWeight = FontWeight.Bold),
-                                        color = colors.textMuted
-                                    )
-                                    Text(
-                                        text = ruleLabel,
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                                        color = colors.textPrimary,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    IconButton(
-                                        onClick = {
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            focusManager.clearFocus()
-                                            keyboardController?.hide()
-                                            editingRuleIndex = idx
-                                            editingRuleDraft = ruleLabel
-                                        },
-                                        modifier = Modifier
-                                            .size(40.dp)
-                                            .testTag("edit_scalp_rule_button_$idx")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Edit,
-                                            contentDescription = "Edit $ruleLabel",
-                                            tint = colors.textSecondary,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = {
-                                            if (canDelete) {
-                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                val updated = scalpChecklistItems.toMutableList().apply {
-                                                    removeAt(idx)
-                                                }
-                                                onSaveChecklist(updated, "Scalp rule \"$ruleLabel\" removed")
-                                            }
-                                        },
-                                        enabled = canDelete,
-                                        modifier = Modifier
-                                            .size(40.dp)
-                                            .testTag("delete_scalp_rule_button_$idx")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.DeleteOutline,
-                                            contentDescription = "Delete $ruleLabel",
-                                            tint = if (canDelete) colors.loss.copy(alpha = 0.85f) else colors.textMuted.copy(alpha = 0.35f),
-                                            modifier = Modifier.size(17.dp)
-                                        )
-                                    }
-                                }
-                                if (idx < scalpChecklistItems.lastIndex) {
-                                    HorizontalDivider(
-                                        thickness = 0.5.dp,
-                                        color = colors.border,
-                                        modifier = Modifier.padding(horizontal = 12.dp)
+                                        text = "+ Add",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                        maxLines = 1
                                     )
                                 }
                             }
                         }
-                    }
 
-                    Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(24.dp))
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedTextField(
-                            value = newRuleText,
-                            onValueChange = { newRuleText = it },
-                            placeholder = {
-                                Text(
-                                    text = "Add scalp rule...",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colors.textMuted
-                                )
-                            },
-                            singleLine = true,
-                            shape = RoundedCornerShape(12.dp),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                            keyboardActions = KeyboardActions(onDone = { submitNewRule() }),
-                            textStyle = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("add_scalp_rule_input")
-                        )
-                        Button(
-                            onClick = { submitNewRule() },
-                            enabled = newRuleText.trim().isNotEmpty(),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFFF5F5F7),
-                                contentColor = Color(0xFF0A0A0C),
-                                disabledContainerColor = colors.surfaceElevated,
-                                disabledContentColor = colors.textMuted
-                            ),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("add_scalp_rule_button")
+                        Row(
+                            modifier = Modifier.align(Alignment.End),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = "+ Add",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                maxLines = 1
-                            )
+                            OutlinedButton(
+                                onClick = {
+                                    focusManager.clearFocus()
+                                    keyboardController?.hide()
+                                    riskText = "1"
+                                    leverageText = "50"
+                                    onSave(1.0, 50.0)
+                                },
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 46.dp)
+                                    .testTag("reset_scalp_settings_button"),
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, colors.border),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
+                            ) {
+                                Icon(Icons.Default.Refresh, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Defaults", color = colors.textSecondary, maxLines = 1)
+                            }
+
+                            Button(
+                                onClick = {
+                                    focusManager.clearFocus()
+                                    keyboardController?.hide()
+                                    val parsedRisk = (riskText.trim().replace(",", ".").toDoubleOrNull() ?: scalpRiskPercent)
+                                        .coerceIn(0.1, 100.0)
+                                    val parsedLev = (leverageText.trim().replace(",", ".").toDoubleOrNull() ?: scalpLeverage)
+                                        .coerceIn(1.0, 200.0)
+                                    riskText = AnalyticsEngine.formatLimitNumber(parsedRisk)
+                                    leverageText = AnalyticsEngine.formatLimitNumber(parsedLev)
+                                    onSave(parsedRisk, parsedLev)
+                                },
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 46.dp)
+                                    .testTag("save_scalp_settings_button"),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = colors.gold,
+                                    contentColor = colors.onAccent
+                                ),
+                                shape = RoundedCornerShape(14.dp),
+                                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp)
+                            ) {
+                                Text("Save", fontWeight = FontWeight.Bold, maxLines = 1)
+                            }
                         }
                     }
-                }
-            }
-
-            HorizontalDivider(thickness = 0.5.dp, color = colors.border)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(colors.background)
-                    .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                OutlinedButton(
-                    onClick = {
-                        focusManager.clearFocus()
-                        keyboardController?.hide()
-                        riskText = "1"
-                        leverageText = "50"
-                        onSave(1.0, 50.0)
-                    },
-                    modifier = Modifier
-                        .defaultMinSize(minHeight = 48.dp)
-                        .testTag("reset_scalp_settings_button"),
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, colors.border),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
-                ) {
-                    Icon(Icons.Default.Refresh, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Defaults", color = colors.textSecondary, maxLines = 1)
-                }
-
-                Button(
-                    onClick = {
-                        focusManager.clearFocus()
-                        keyboardController?.hide()
-                        val parsedRisk = (riskText.trim().replace(",", ".").toDoubleOrNull() ?: scalpRiskPercent)
-                            .coerceIn(0.1, 100.0)
-                        val parsedLev = (leverageText.trim().replace(",", ".").toDoubleOrNull() ?: scalpLeverage)
-                            .coerceIn(1.0, 200.0)
-                        riskText = AnalyticsEngine.formatLimitNumber(parsedRisk)
-                        leverageText = AnalyticsEngine.formatLimitNumber(parsedLev)
-                        onSave(parsedRisk, parsedLev)
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .defaultMinSize(minHeight = 48.dp)
-                        .testTag("save_scalp_settings_button"),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.gold,
-                        contentColor = colors.onAccent
-                    ),
-                    shape = RoundedCornerShape(14.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
-                ) {
-                    Text("Save", fontWeight = FontWeight.Bold, maxLines = 1)
                 }
             }
         }
@@ -2426,188 +2398,177 @@ private fun SettingsDefaultFeesSubScreen(
             .clearFocusOnTapOutside()
             .testTag("settings_default_fees_subscreen")
     ) {
-        SettingsTopHeader(
-            title = "Default Fees",
-            onBack = onBack
-        )
+        SettingsBorderlessBackRow(onBack = onBack)
 
-        Column(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            TradingCard(contentPadding = PaddingValues(16.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(11.dp))
-                            .background(colors.surfaceElevated),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Percent,
-                            contentDescription = null,
-                            tint = colors.gold,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Exchange Fee Rates",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = colors.textPrimary,
-                            maxLines = 1
-                        )
-                        Text(
-                            text = "Used to estimate round-trip fees when closing or scaling out positions",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.textSecondary,
-                            maxLines = 2
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(16.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.Bottom
-                ) {
-                    SettingsLabeledNumberField(
-                        label = "Maker Fee",
-                        value = makerText,
-                        onValueChange = { makerText = it },
-                        suffix = "%",
-                        keyboardType = KeyboardType.Decimal,
-                        testTag = "fee_maker_input",
-                        modifier = Modifier.weight(1f)
-                    )
-                    SettingsLabeledNumberField(
-                        label = "Taker Fee",
-                        value = takerText,
-                        onValueChange = { takerText = it },
-                        suffix = "%",
-                        keyboardType = KeyboardType.Decimal,
-                        testTag = "fee_taker_input",
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                Spacer(Modifier.height(16.dp))
-                HorizontalDivider(thickness = 0.5.dp, color = colors.border)
-                Spacer(Modifier.height(10.dp))
-
-                Row(
+            val viewportHeight = maxHeight
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+            ) {
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .defaultMinSize(minHeight = 48.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            autoFillEnabled = !autoFillEnabled
-                        }
-                        .padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        .heightIn(min = viewportHeight)
+                        .padding(horizontal = 20.dp, vertical = 20.dp),
+                    verticalArrangement = Arrangement.Center
                 ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    Text(
+                        text = "Default Fees",
+                        style = MaterialTheme.typography.headlineMedium.copy(
+                            fontSize = 26.sp,
+                            lineHeight = 32.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = colors.textPrimary
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "Used to estimate round-trip fees when closing or scaling out positions",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
+                        color = colors.textSecondary
+                    )
+
+                    Spacer(Modifier.height(22.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.Bottom
                     ) {
-                        Text(
-                            text = "Auto-fill fee on Quick Close / Partial TP",
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = colors.textPrimary,
-                            maxLines = 2
+                        SettingsLabeledNumberField(
+                            label = "Maker Fee",
+                            value = makerText,
+                            onValueChange = { makerText = it },
+                            suffix = "%",
+                            keyboardType = KeyboardType.Decimal,
+                            testTag = "fee_maker_input",
+                            modifier = Modifier.weight(1f)
                         )
-                        Text(
-                            text = "Pre-fills estimated round-trip taker fee (editable)",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.textSecondary,
-                            maxLines = 2
+                        SettingsLabeledNumberField(
+                            label = "Taker Fee",
+                            value = takerText,
+                            onValueChange = { takerText = it },
+                            suffix = "%",
+                            keyboardType = KeyboardType.Decimal,
+                            testTag = "fee_taker_input",
+                            modifier = Modifier.weight(1f)
                         )
                     }
-                    Switch(
-                        checked = autoFillEnabled,
-                        onCheckedChange = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            autoFillEnabled = it
-                        },
-                        modifier = Modifier.testTag("fee_autofill_switch"),
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = colors.onAccent,
-                            checkedTrackColor = colors.gold,
-                            uncheckedThumbColor = colors.textSecondary,
-                            uncheckedTrackColor = colors.surfaceElevated,
-                            uncheckedBorderColor = colors.border
+
+                    Spacer(Modifier.height(20.dp))
+                    HorizontalDivider(thickness = 0.6.dp, color = Color.White.copy(alpha = 0.08f))
+                    Spacer(Modifier.height(14.dp))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                autoFillEnabled = !autoFillEnabled
+                            }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Text(
+                                text = "Auto-fill fee on Quick Close / Partial TP",
+                                style = MaterialTheme.typography.bodyLarge.copy(
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                color = colors.textPrimary,
+                                maxLines = 2
+                            )
+                            Text(
+                                text = "Pre-fills estimated round-trip taker fee (editable)",
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                                color = colors.textSecondary,
+                                maxLines = 2
+                            )
+                        }
+                        Switch(
+                            checked = autoFillEnabled,
+                            onCheckedChange = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                autoFillEnabled = it
+                            },
+                            modifier = Modifier.testTag("fee_autofill_switch"),
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = colors.onAccent,
+                                checkedTrackColor = colors.gold,
+                                uncheckedThumbColor = colors.textSecondary,
+                                uncheckedTrackColor = Color(0xFF16161B),
+                                uncheckedBorderColor = Color.White.copy(alpha = 0.14f)
+                            )
                         )
-                    )
+                    }
+
+                    Spacer(Modifier.height(24.dp))
+
+                    Row(
+                        modifier = Modifier.align(Alignment.End),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                focusManager.clearFocus()
+                                keyboardController?.hide()
+                                makerText = formatFeePercent(0.02)
+                                takerText = formatFeePercent(0.05)
+                                autoFillEnabled = true
+                                onSave(0.02, 0.05, true)
+                            },
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 46.dp)
+                                .testTag("reset_fee_settings_button"),
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, colors.border),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
+                        ) {
+                            Icon(Icons.Default.Refresh, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Defaults", color = colors.textSecondary, maxLines = 1)
+                        }
+
+                        Button(
+                            onClick = {
+                                focusManager.clearFocus()
+                                keyboardController?.hide()
+                                val parsedMaker = (makerText.trim().replace(",", ".").toDoubleOrNull() ?: defaultMakerFeePct)
+                                    .coerceIn(0.0, 5.0)
+                                val parsedTaker = (takerText.trim().replace(",", ".").toDoubleOrNull() ?: defaultTakerFeePct)
+                                    .coerceIn(0.0, 5.0)
+                                makerText = formatFeePercent(parsedMaker)
+                                takerText = formatFeePercent(parsedTaker)
+                                onSave(parsedMaker, parsedTaker, autoFillEnabled)
+                            },
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 46.dp)
+                                .testTag("save_fee_settings_button"),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.gold,
+                                contentColor = colors.onAccent
+                            ),
+                            shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp)
+                        ) {
+                            Text("Save", fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+                    }
                 }
-            }
-        }
-
-        HorizontalDivider(thickness = 0.5.dp, color = colors.border)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(colors.background)
-                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            OutlinedButton(
-                onClick = {
-                    focusManager.clearFocus()
-                    keyboardController?.hide()
-                    makerText = formatFeePercent(0.02)
-                    takerText = formatFeePercent(0.05)
-                    autoFillEnabled = true
-                    onSave(0.02, 0.05, true)
-                },
-                modifier = Modifier
-                    .defaultMinSize(minHeight = 48.dp)
-                    .testTag("reset_fee_settings_button"),
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, colors.border),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
-            ) {
-                Icon(Icons.Default.Refresh, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Defaults", color = colors.textSecondary, maxLines = 1)
-            }
-
-            Button(
-                onClick = {
-                    focusManager.clearFocus()
-                    keyboardController?.hide()
-                    val parsedMaker = (makerText.trim().replace(",", ".").toDoubleOrNull() ?: defaultMakerFeePct)
-                        .coerceIn(0.0, 5.0)
-                    val parsedTaker = (takerText.trim().replace(",", ".").toDoubleOrNull() ?: defaultTakerFeePct)
-                        .coerceIn(0.0, 5.0)
-                    makerText = formatFeePercent(parsedMaker)
-                    takerText = formatFeePercent(parsedTaker)
-                    onSave(parsedMaker, parsedTaker, autoFillEnabled)
-                },
-                modifier = Modifier
-                    .weight(1f)
-                    .defaultMinSize(minHeight = 48.dp)
-                    .testTag("save_fee_settings_button"),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colors.gold,
-                    contentColor = colors.onAccent
-                ),
-                shape = RoundedCornerShape(14.dp),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
-            ) {
-                Text("Save", fontWeight = FontWeight.Bold, maxLines = 1)
             }
         }
     }
@@ -2632,216 +2593,236 @@ private fun SettingsTagsStrategiesSubScreen(
     var newStrategyText by remember { mutableStateOf("") }
     var newTagText by remember { mutableStateOf("") }
 
+    val borderDividerColor = Color.White.copy(alpha = 0.08f)
+    val inputBg = Color(0xFF16161B)
+    val inputColors = OutlinedTextFieldDefaults.colors(
+        focusedContainerColor = inputBg,
+        unfocusedContainerColor = inputBg,
+        focusedBorderColor = colors.gold.copy(alpha = 0.75f),
+        unfocusedBorderColor = Color.White.copy(alpha = 0.10f),
+        focusedTextColor = colors.textPrimary,
+        unfocusedTextColor = colors.textPrimary,
+        cursorColor = colors.gold
+    )
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .clearFocusOnTapOutside()
             .testTag("settings_tags_strategies_subscreen")
     ) {
-        SettingsTopHeader(
-            title = "Tags & Strategies",
-            onBack = onBack
-        )
+        SettingsBorderlessBackRow(onBack = onBack)
 
-        Column(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            if (onOpenStrategyPlaybook != null) {
-                Surface(
-                    onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onOpenStrategyPlaybook()
-                    },
-                    shape = RoundedCornerShape(20.dp),
-                    color = colors.surface,
-                    border = BorderStroke(0.8.dp, colors.gold.copy(alpha = 0.4f)),
+            val viewportHeight = maxHeight
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+            ) {
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .defaultMinSize(minHeight = 60.dp)
-                        .testTag("settings_open_strategy_playbook_button")
+                        .heightIn(min = viewportHeight)
+                        .padding(horizontal = 20.dp, vertical = 20.dp),
+                    verticalArrangement = Arrangement.Center
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Box(
+                    Text(
+                        text = "Tags & Strategies",
+                        style = MaterialTheme.typography.headlineMedium.copy(
+                            fontSize = 26.sp,
+                            lineHeight = 32.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = colors.textPrimary
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "Manage setup playbooks, strategies & custom trade tags",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
+                        color = colors.textSecondary
+                    )
+
+                    if (onOpenStrategyPlaybook != null) {
+                        Spacer(Modifier.height(18.dp))
+                        Row(
                             modifier = Modifier
-                                .size(36.dp)
-                                .clip(RoundedCornerShape(11.dp))
-                                .background(colors.goldContainer),
-                            contentAlignment = Alignment.Center
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(inputBg)
+                                .clickable {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onOpenStrategyPlaybook()
+                                }
+                                .padding(horizontal = 14.dp, vertical = 14.dp)
+                                .testTag("settings_open_strategy_playbook_button"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.MenuBook,
                                 contentDescription = null,
                                 tint = colors.gold,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Open Strategy Playbook",
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    color = colors.textPrimary,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = "Review setup rules, confluences & execution criteria",
+                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                                    color = colors.textSecondary,
+                                    maxLines = 2
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = colors.gold,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
+                    }
+
+                    Spacer(Modifier.height(22.dp))
+                    HorizontalDivider(thickness = 1.dp, color = borderDividerColor)
+                    Spacer(Modifier.height(20.dp))
+
+                    // Section 1: Strategies
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Open Strategy Playbook",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                text = "Strategies",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
                                 color = colors.textPrimary,
                                 maxLines = 1
                             )
+                            Spacer(Modifier.height(2.dp))
                             Text(
-                                text = "Review setup rules, confluences & execution criteria",
-                                style = MaterialTheme.typography.bodySmall,
+                                text = "Used across trade entry forms & Recap strategy analytics",
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
                                 color = colors.textSecondary,
                                 maxLines = 2
                             )
                         }
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = null,
-                            tint = colors.gold,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-            }
-
-            // Card 1: Strategies
-            TradingCard(contentPadding = PaddingValues(16.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(11.dp))
-                            .background(colors.surfaceElevated),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Style,
-                            contentDescription = null,
-                            tint = colors.gold,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Strategies",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = colors.textPrimary,
-                            maxLines = 1
-                        )
-                        Text(
-                            text = "Used across trade entry forms & Recap strategy analytics",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.textSecondary,
-                            maxLines = 2
-                        )
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = colors.surfaceElevated,
-                        border = BorderStroke(0.8.dp, colors.border)
-                    ) {
                         Text(
                             text = "${strategies.size}",
-                            style = MonoTypography.Tiny.copy(fontWeight = FontWeight.Bold),
-                            color = colors.gold,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            style = MonoTypography.Medium.copy(
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = colors.gold
                         )
                     }
-                }
 
-                Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(14.dp))
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedTextField(
-                        value = newStrategyText,
-                        onValueChange = { newStrategyText = it },
-                        placeholder = { Text("New strategy name...") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(
-                            onDone = {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = newStrategyText,
+                            onValueChange = { newStrategyText = it },
+                            placeholder = {
+                                Text(
+                                    text = "New strategy name...",
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp),
+                                    color = colors.textMuted
+                                )
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = inputColors,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(
+                                onDone = {
+                                    val cleaned = newStrategyText.trim()
+                                    if (cleaned.isNotEmpty()) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onAddStrategy(cleaned)
+                                        newStrategyText = ""
+                                    }
+                                    focusManager.clearFocus()
+                                    keyboardController?.hide()
+                                }
+                            ),
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("settings_add_strategy_input")
+                        )
+                        Button(
+                            onClick = {
                                 val cleaned = newStrategyText.trim()
                                 if (cleaned.isNotEmpty()) {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onAddStrategy(cleaned)
                                     newStrategyText = ""
+                                    focusManager.clearFocus()
+                                    keyboardController?.hide()
                                 }
-                                focusManager.clearFocus()
-                                keyboardController?.hide()
-                            }
-                        ),
-                        textStyle = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("settings_add_strategy_input")
-                    )
-                    Button(
-                        onClick = {
-                            val cleaned = newStrategyText.trim()
-                            if (cleaned.isNotEmpty()) {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onAddStrategy(cleaned)
-                                newStrategyText = ""
-                                focusManager.clearFocus()
-                                keyboardController?.hide()
-                            }
-                        },
-                        enabled = newStrategyText.isNotBlank(),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colors.gold,
-                            contentColor = colors.onAccent,
-                            disabledContainerColor = colors.surfaceElevated,
-                            disabledContentColor = colors.textMuted
-                        ),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 48.dp)
-                            .testTag("settings_add_strategy_button")
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Add", fontWeight = FontWeight.Bold, maxLines = 1)
-                    }
-                }
-
-                Spacer(Modifier.height(12.dp))
-
-                val canDeleteStrategy = strategies.size > 1
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    strategies.forEach { strategy ->
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = colors.surfaceElevated,
-                            border = BorderStroke(0.6.dp, colors.border),
-                            modifier = Modifier.fillMaxWidth()
+                            },
+                            enabled = newStrategyText.isNotBlank(),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.gold,
+                                contentColor = colors.onAccent,
+                                disabledContainerColor = inputBg,
+                                disabledContentColor = colors.textMuted
+                            ),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 52.dp)
+                                .testTag("settings_add_strategy_button")
                         ) {
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Add", fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+
+                    val canDeleteStrategy = strategies.size > 1
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        strategies.forEachIndexed { idx, strategy ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .defaultMinSize(minHeight = 48.dp)
-                                    .padding(start = 14.dp, end = 4.dp),
+                                    .padding(vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
                                     text = strategy.name,
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                    style = MaterialTheme.typography.bodyLarge.copy(
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.Medium
+                                    ),
                                     color = colors.textPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -2865,159 +2846,156 @@ private fun SettingsTagsStrategiesSubScreen(
                                     )
                                 }
                             }
+                            if (idx < strategies.lastIndex) {
+                                HorizontalDivider(thickness = 1.dp, color = borderDividerColor)
+                            }
                         }
                     }
-                }
 
-                if (!canDeleteStrategy && strategies.isNotEmpty()) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = "At least one strategy must remain active.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.textMuted
-                    )
-                }
-            }
-
-            // Card 2: Custom Tags
-            TradingCard(contentPadding = PaddingValues(16.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(11.dp))
-                            .background(colors.surfaceElevated),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.LocalOffer,
-                            contentDescription = null,
-                            tint = colors.gold,
-                            modifier = Modifier.size(18.dp)
+                    if (!canDeleteStrategy && strategies.isNotEmpty()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "At least one strategy must remain active.",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.5.sp),
+                            color = colors.textMuted
                         )
                     }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Custom Tags",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = colors.textPrimary,
-                            maxLines = 1
-                        )
-                        Text(
-                            text = "Add new tags or remove unused ones from your tag library",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.textSecondary,
-                            maxLines = 2
-                        )
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = colors.surfaceElevated,
-                        border = BorderStroke(0.8.dp, colors.border)
+
+                    Spacer(Modifier.height(20.dp))
+                    HorizontalDivider(thickness = 1.dp, color = borderDividerColor)
+                    Spacer(Modifier.height(20.dp))
+
+                    // Section 2: Custom Tags
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Custom Tags",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = colors.textPrimary,
+                                maxLines = 1
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = "Add new tags or remove unused ones from your tag library",
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                                color = colors.textSecondary,
+                                maxLines = 2
+                            )
+                        }
                         Text(
                             text = "${tradeTags.size}",
-                            style = MonoTypography.Tiny.copy(fontWeight = FontWeight.Bold),
-                            color = colors.gold,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            style = MonoTypography.Medium.copy(
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = colors.gold
                         )
                     }
-                }
 
-                Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(14.dp))
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedTextField(
-                        value = newTagText,
-                        onValueChange = { newTagText = it },
-                        placeholder = { Text("New custom tag...") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(
-                            onDone = {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = newTagText,
+                            onValueChange = { newTagText = it },
+                            placeholder = {
+                                Text(
+                                    text = "New custom tag...",
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp),
+                                    color = colors.textMuted
+                                )
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = inputColors,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(
+                                onDone = {
+                                    val cleaned = newTagText.trim()
+                                    if (cleaned.isNotEmpty()) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onAddTradeTag(cleaned)
+                                        newTagText = ""
+                                    }
+                                    focusManager.clearFocus()
+                                    keyboardController?.hide()
+                                }
+                            ),
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("settings_add_tag_input")
+                        )
+                        Button(
+                            onClick = {
                                 val cleaned = newTagText.trim()
                                 if (cleaned.isNotEmpty()) {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onAddTradeTag(cleaned)
                                     newTagText = ""
+                                    focusManager.clearFocus()
+                                    keyboardController?.hide()
                                 }
-                                focusManager.clearFocus()
-                                keyboardController?.hide()
-                            }
-                        ),
-                        textStyle = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("settings_add_tag_input")
-                    )
-                    Button(
-                        onClick = {
-                            val cleaned = newTagText.trim()
-                            if (cleaned.isNotEmpty()) {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onAddTradeTag(cleaned)
-                                newTagText = ""
-                                focusManager.clearFocus()
-                                keyboardController?.hide()
-                            }
-                        },
-                        enabled = newTagText.isNotBlank(),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colors.gold,
-                            contentColor = colors.onAccent,
-                            disabledContainerColor = colors.surfaceElevated,
-                            disabledContentColor = colors.textMuted
-                        ),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 48.dp)
-                            .testTag("settings_add_tag_button")
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Add Tag", fontWeight = FontWeight.Bold, maxLines = 1)
+                            },
+                            enabled = newTagText.isNotBlank(),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.gold,
+                                contentColor = colors.onAccent,
+                                disabledContainerColor = inputBg,
+                                disabledContentColor = colors.textMuted
+                            ),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 52.dp)
+                                .testTag("settings_add_tag_button")
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Add Tag", fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
                     }
-                }
 
-                Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(10.dp))
 
-                if (tradeTags.isEmpty()) {
-                    Text(
-                        text = "No saved custom tags yet. Add one above.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.textMuted,
-                        modifier = Modifier.padding(vertical = 4.dp)
-                    )
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        tradeTags.forEach { tag ->
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = colors.surfaceElevated,
-                                border = BorderStroke(0.6.dp, colors.border),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
+                    if (tradeTags.isEmpty()) {
+                        Text(
+                            text = "No saved custom tags yet. Add one above.",
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.5.sp),
+                            color = colors.textMuted,
+                            modifier = Modifier.padding(vertical = 6.dp)
+                        )
+                    } else {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            tradeTags.forEachIndexed { idx, tag ->
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .defaultMinSize(minHeight = 48.dp)
-                                        .padding(start = 14.dp, end = 4.dp),
+                                        .padding(vertical = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Text(
                                         text = "#${tag.name}",
-                                        style = MonoTypography.Small.copy(fontWeight = FontWeight.Medium),
+                                        style = MonoTypography.Medium.copy(
+                                            fontSize = 16.sp,
+                                            fontWeight = FontWeight.Medium
+                                        ),
                                         color = colors.textPrimary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -3039,6 +3017,9 @@ private fun SettingsTagsStrategiesSubScreen(
                                             modifier = Modifier.size(18.dp)
                                         )
                                     }
+                                }
+                                if (idx < tradeTags.lastIndex) {
+                                    HorizontalDivider(thickness = 1.dp, color = borderDividerColor)
                                 }
                             }
                         }
@@ -3075,305 +3056,324 @@ private fun SettingsAiCapitalSubScreen(
         else ->
             "Objective, constructive coaching balancing core edge and improvements."
     }
+    val borderDividerColor = Color.White.copy(alpha = 0.08f)
+    val inputBg = Color(0xFF16161B)
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        SettingsTopHeader(
-            title = "AI Coach & Capital",
-            onBack = onBack
-        )
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .clearFocusOnTapOutside()
+    ) {
+        SettingsBorderlessBackRow(onBack = onBack)
 
-        Column(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            TradingCard(contentPadding = PaddingValues(16.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
+            val viewportHeight = maxHeight
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = viewportHeight)
+                        .padding(horizontal = 20.dp, vertical = 20.dp),
+                    verticalArrangement = Arrangement.Center
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(11.dp))
-                            .background(colors.surfaceElevated),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Tune,
-                            contentDescription = null,
-                            tint = colors.gold,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "AI Coach Style",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = colors.textPrimary,
-                            maxLines = 1
-                        )
-                        Text(
-                            text = styleDescription,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.textSecondary,
-                            maxLines = 2
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(14.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    val styleOptions = listOf(
-                        AiTradeCoachService.COACH_STYLE_STRICT to "Strict",
-                        AiTradeCoachService.COACH_STYLE_BALANCED to "Balanced",
-                        AiTradeCoachService.COACH_STYLE_CONCISE to "Concise"
+                    Text(
+                        text = "AI Coach & Capital",
+                        style = MaterialTheme.typography.headlineMedium.copy(
+                            fontSize = 26.sp,
+                            lineHeight = 32.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = colors.textPrimary
                     )
-                    styleOptions.forEach { (styleKey, label) ->
-                        val isSelected = normalizedStyle == styleKey
-                        Surface(
-                            onClick = {
-                                if (!isSelected) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onSaveAiCoachStyle(styleKey)
-                                }
-                            },
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (isSelected) colors.goldContainer else colors.surfaceElevated,
-                            border = BorderStroke(
-                                width = if (isSelected) 1.dp else 0.8.dp,
-                                color = if (isSelected) colors.gold.copy(alpha = 0.65f) else colors.border
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .defaultMinSize(minHeight = 48.dp)
-                                .testTag("ai_coach_style_${styleKey.lowercase()}")
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "Configure AI coaching tone, optional API key & capital tools",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
+                        color = colors.textSecondary
+                    )
+
+                    Spacer(Modifier.height(22.dp))
+
+                    // Section 1: AI Coach Style
+                    Text(
+                        text = "AI Coach Style",
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium
+                        ),
+                        color = Color(0xFFD4D4D8)
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = styleDescription,
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.5.sp),
+                        color = colors.textSecondary,
+                        maxLines = 2
+                    )
+                    Spacer(Modifier.height(12.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val styleOptions = listOf(
+                            AiTradeCoachService.COACH_STYLE_STRICT to "Strict",
+                            AiTradeCoachService.COACH_STYLE_BALANCED to "Balanced",
+                            AiTradeCoachService.COACH_STYLE_CONCISE to "Concise"
+                        )
+                        styleOptions.forEach { (styleKey, label) ->
+                            val isSelected = normalizedStyle == styleKey
+                            Surface(
+                                onClick = {
+                                    if (!isSelected) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onSaveAiCoachStyle(styleKey)
+                                    }
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (isSelected) colors.goldContainer else inputBg,
+                                border = BorderStroke(
+                                    width = if (isSelected) 1.dp else 0.8.dp,
+                                    color = if (isSelected) colors.gold.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.10f)
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("ai_coach_style_${styleKey.lowercase()}")
                             ) {
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                                    ),
-                                    color = if (isSelected) colors.gold else colors.textSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp)
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelLarge.copy(
+                                            fontSize = 14.sp,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                        ),
+                                        color = if (isSelected) colors.gold else colors.textSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
                     }
-                }
-            }
 
-            TradingCard(contentPadding = PaddingValues(16.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
+                    Spacer(Modifier.height(22.dp))
+                    HorizontalDivider(thickness = 1.dp, color = borderDividerColor)
+                    Spacer(Modifier.height(20.dp))
+
+                    // Section 2: Custom Gemini API Key
+                    Text(
+                        text = "AI Coach API Key (Optional)",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = colors.textPrimary,
+                        maxLines = 2
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = if (customGeminiApiKey.isNotBlank()) {
+                            "Custom Gemini API key active (overrides default)"
+                        } else {
+                            "Leave blank to use default GEMINI_API_KEY from Secrets"
+                        },
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.5.sp),
+                        color = colors.textSecondary,
+                        maxLines = 3
+                    )
+
+                    Spacer(Modifier.height(14.dp))
+
+                    Text(
+                        text = "Custom Gemini API Key",
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium
+                        ),
+                        color = Color(0xFFD4D4D8),
+                        maxLines = 2
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedTextField(
+                        value = customApiKeyInput,
+                        onValueChange = { customApiKeyInput = it },
+                        placeholder = { Text("AIza...", color = colors.textMuted) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = inputBg,
+                            unfocusedContainerColor = inputBg,
+                            focusedBorderColor = colors.gold.copy(alpha = 0.75f),
+                            unfocusedBorderColor = Color.White.copy(alpha = 0.10f),
+                            focusedTextColor = colors.textPrimary,
+                            unfocusedTextColor = colors.textPrimary,
+                            cursorColor = colors.gold
+                        ),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(
+                            onDone = {
+                                focusManager.clearFocus()
+                                keyboardController?.hide()
+                            }
+                        ),
+                        visualTransformation = if (showApiKeyText) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            IconButton(
+                                onClick = { showApiKeyText = !showApiKeyText },
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (showApiKeyText) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                    contentDescription = if (showApiKeyText) "Hide API key" else "Show API key",
+                                    tint = colors.textSecondary
+                                )
+                            }
+                        },
+                        textStyle = MonoTypography.Medium.copy(
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
                         modifier = Modifier
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(11.dp))
-                            .background(colors.surfaceElevated),
-                        contentAlignment = Alignment.Center
+                            .fillMaxWidth()
+                            .testTag("custom_gemini_api_key_input")
+                    )
+
+                    Spacer(Modifier.height(14.dp))
+
+                    Row(
+                        modifier = Modifier.align(Alignment.End),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                focusManager.clearFocus()
+                                keyboardController?.hide()
+                                customApiKeyInput = ""
+                                onSaveCustomGeminiApiKey("")
+                            },
+                            enabled = customGeminiApiKey.isNotBlank() || customApiKeyInput.isNotBlank(),
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 46.dp)
+                                .testTag("clear_gemini_api_key_button"),
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, colors.border),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
+                        ) {
+                            Text("Clear", color = colors.textSecondary, maxLines = 1)
+                        }
+                        Button(
+                            onClick = {
+                                focusManager.clearFocus()
+                                keyboardController?.hide()
+                                onSaveCustomGeminiApiKey(customApiKeyInput)
+                            },
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 46.dp)
+                                .testTag("save_gemini_api_key_button"),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.gold,
+                                contentColor = colors.onAccent
+                            ),
+                            shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)
+                        ) {
+                            Text(
+                                text = "Save API Key",
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(22.dp))
+                    HorizontalDivider(thickness = 1.dp, color = borderDividerColor)
+                    Spacer(Modifier.height(20.dp))
+
+                    // Section 3: Accounts & Sample Data
+                    Text(
+                        text = "Accounts & Sample Data",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = colors.textPrimary,
+                        maxLines = 2
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Manage starting balances, deposits, withdrawals, or remove sample seed trades.",
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.5.sp),
+                        color = colors.textSecondary
+                    )
+                    Spacer(Modifier.height(14.dp))
+
+                    OutlinedButton(
+                        onClick = onOpenCapitalManager,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("settings_open_capital_manager_button"),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, colors.gold.copy(alpha = 0.5f)),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.AutoAwesome,
+                            imageVector = Icons.Default.AccountBalanceWallet,
                             contentDescription = null,
                             tint = colors.gold,
                             modifier = Modifier.size(18.dp)
                         )
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
+                        Spacer(Modifier.width(8.dp))
                         Text(
-                            text = "AI Coach API Key (Optional)",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = colors.textPrimary,
+                            text = "Manage Accounts & Capital",
+                            color = colors.gold,
+                            fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.Center,
                             maxLines = 2
                         )
-                        Text(
-                            text = if (customGeminiApiKey.isNotBlank()) {
-                                "Custom Gemini API key active (overrides default)"
-                            } else {
-                                "Leave blank to use default GEMINI_API_KEY from Secrets"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.textSecondary,
-                            maxLines = 3
-                        )
                     }
-                }
 
-                Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(10.dp))
 
-                Text(
-                    text = "Custom Gemini API Key",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.textSecondary,
-                    maxLines = 2
-                )
-                Spacer(Modifier.height(4.dp))
-                OutlinedTextField(
-                    value = customApiKeyInput,
-                    onValueChange = { customApiKeyInput = it },
-                    placeholder = { Text("AIza...") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(
-                        onDone = {
-                            focusManager.clearFocus()
-                            keyboardController?.hide()
-                        }
-                    ),
-                    visualTransformation = if (showApiKeyText) VisualTransformation.None else PasswordVisualTransformation(),
-                    trailingIcon = {
-                        IconButton(
-                            onClick = { showApiKeyText = !showApiKeyText },
-                            modifier = Modifier.size(48.dp)
-                        ) {
-                            Icon(
-                                imageVector = if (showApiKeyText) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                contentDescription = if (showApiKeyText) "Hide API key" else "Show API key",
-                                tint = colors.textSecondary
-                            )
-                        }
-                    },
-                    textStyle = MonoTypography.Small,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("custom_gemini_api_key_input")
-                )
-
-                Spacer(Modifier.height(12.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = {
-                            focusManager.clearFocus()
-                            keyboardController?.hide()
-                            customApiKeyInput = ""
-                            onSaveCustomGeminiApiKey("")
-                        },
-                        enabled = customGeminiApiKey.isNotBlank() || customApiKeyInput.isNotBlank(),
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 48.dp)
-                            .testTag("clear_gemini_api_key_button"),
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, colors.border),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
-                    ) {
-                        Text("Clear", color = colors.textSecondary, maxLines = 1)
-                    }
                     Button(
-                        onClick = {
-                            focusManager.clearFocus()
-                            keyboardController?.hide()
-                            onSaveCustomGeminiApiKey(customApiKeyInput)
-                        },
+                        onClick = onClearDummyData,
+                        enabled = hasDummyData,
                         modifier = Modifier
-                            .weight(1f)
+                            .fillMaxWidth()
                             .defaultMinSize(minHeight = 48.dp)
-                            .testTag("save_gemini_api_key_button"),
+                            .testTag("clear_dummy_data_button"),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = colors.gold,
-                            contentColor = colors.onAccent
+                            containerColor = colors.lossContainer,
+                            contentColor = colors.loss,
+                            disabledContainerColor = inputBg,
+                            disabledContentColor = colors.textMuted
                         ),
                         shape = RoundedCornerShape(14.dp),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
                     ) {
+                        Icon(Icons.Default.WarningAmber, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
                         Text(
-                            text = "Save API Key",
+                            text = if (hasDummyData) "Clear Dummy Data" else "Dummy Data Already Cleared",
                             fontWeight = FontWeight.Bold,
                             textAlign = TextAlign.Center,
                             maxLines = 2
                         )
                     }
-                }
-            }
-
-            TradingCard(contentPadding = PaddingValues(16.dp)) {
-                Text(
-                    text = "Accounts & Sample Data",
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = colors.textPrimary,
-                    maxLines = 2
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "Manage starting balances, deposits, withdrawals, or remove sample seed trades.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.textSecondary
-                )
-                Spacer(Modifier.height(14.dp))
-
-                OutlinedButton(
-                    onClick = onOpenCapitalManager,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 48.dp)
-                        .testTag("settings_open_capital_manager_button"),
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, colors.gold.copy(alpha = 0.5f)),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.AccountBalanceWallet,
-                        contentDescription = null,
-                        tint = colors.gold,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = "Manage Accounts & Capital",
-                        color = colors.gold,
-                        fontWeight = FontWeight.SemiBold,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2
-                    )
-                }
-
-                Spacer(Modifier.height(10.dp))
-
-                Button(
-                    onClick = onClearDummyData,
-                    enabled = hasDummyData,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 48.dp)
-                        .testTag("clear_dummy_data_button"),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.lossContainer,
-                        contentColor = colors.loss,
-                        disabledContainerColor = colors.surfaceElevated,
-                        disabledContentColor = colors.textMuted
-                    ),
-                    shape = RoundedCornerShape(14.dp),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
-                ) {
-                    Icon(Icons.Default.WarningAmber, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = if (hasDummyData) "Clear Dummy Data" else "Dummy Data Already Cleared",
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2
-                    )
                 }
             }
         }
@@ -3401,283 +3401,333 @@ private fun SettingsBackupSubScreen(
 ) {
     val colors = LocalTradingColors.current
     val haptics = LocalHapticFeedback.current
+    val borderDividerColor = Color.White.copy(alpha = 0.08f)
 
     Column(modifier = Modifier.fillMaxSize()) {
-        SettingsTopHeader(
-            title = "Backup & Restore",
-            onBack = onBack
-        )
+        SettingsBorderlessBackRow(onBack = onBack)
 
-        Column(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Cloud Sync Bento Card
-            TradingCard(
-                contentPadding = PaddingValues(16.dp),
-                modifier = Modifier.testTag("backup_cloud_sync_card")
+            val viewportHeight = maxHeight
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = viewportHeight)
+                        .padding(horizontal = 20.dp, vertical = 20.dp),
+                    verticalArrangement = Arrangement.Center
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.CloudSync,
-                        contentDescription = null,
-                        tint = colors.textPrimary,
-                        modifier = Modifier.size(18.dp)
-                    )
                     Text(
-                        text = "Cloud Sync (Firestore)",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = colors.textPrimary,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                Spacer(Modifier.height(4.dp))
-                if (authUser.isSignedIn) {
-                    Text(
-                        text = "Private offline-first journal sync tied to ${authUser.email.ifBlank { "your Google account" }}.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.textSecondary
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    CloudSyncControlsBody(
-                        cloudSyncState = cloudSyncState,
-                        autoCloudSyncEnabled = autoCloudSyncEnabled,
-                        lastCloudSyncMillis = lastCloudSyncMillis,
-                        onSetAutoCloudSync = { enabled ->
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onSetAutoCloudSync(enabled)
-                        },
-                        onSyncToCloudNow = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onSyncToCloudNow()
-                        },
-                        onRequestRestoreCloud = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onRequestRestoreCloud()
-                        },
-                        tagPrefix = "backup"
-                    )
-                } else {
-                    Text(
-                        text = "Sign in with Google to back up your journal snapshot to the cloud and restore seamlessly on new devices.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.textSecondary
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    Button(
-                        onClick = onSignInWithGoogle,
-                        enabled = !isAuthLoading,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFFF5F5F7),
-                            contentColor = Color(0xFF0A0A0C)
+                        text = "Backup & Restore",
+                        style = MaterialTheme.typography.headlineMedium.copy(
+                            fontSize = 26.sp,
+                            lineHeight = 32.sp,
+                            fontWeight = FontWeight.Bold
                         ),
+                        color = colors.textPrimary
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "Cloud snapshot sync, portable ZIP archives, JSON & CSV export",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
+                        color = colors.textSecondary
+                    )
+
+                    Spacer(Modifier.height(22.dp))
+
+                    // Section 1: Cloud Sync (Firestore)
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .defaultMinSize(minHeight = 44.dp)
-                            .testTag("backup_sign_in_google_button")
+                            .testTag("backup_cloud_sync_card")
                     ) {
-                        if (isAuthLoading) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                color = Color(0xFF0A0A0C),
-                                strokeWidth = 2.dp
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CloudSync,
+                                contentDescription = null,
+                                tint = colors.textPrimary,
+                                modifier = Modifier.size(19.dp)
+                            )
+                            Text(
+                                text = "Cloud Sync (Firestore)",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = colors.textPrimary,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        if (authUser.isSignedIn) {
+                            Text(
+                                text = "Private offline-first journal sync tied to ${authUser.email.ifBlank { "your Google account" }}.",
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.5.sp),
+                                color = colors.textSecondary
+                            )
+                            Spacer(Modifier.height(14.dp))
+                            CloudSyncControlsBody(
+                                cloudSyncState = cloudSyncState,
+                                autoCloudSyncEnabled = autoCloudSyncEnabled,
+                                lastCloudSyncMillis = lastCloudSyncMillis,
+                                onSetAutoCloudSync = { enabled ->
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSetAutoCloudSync(enabled)
+                                },
+                                onSyncToCloudNow = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSyncToCloudNow()
+                                },
+                                onRequestRestoreCloud = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onRequestRestoreCloud()
+                                },
+                                tagPrefix = "backup"
                             )
                         } else {
                             Text(
-                                text = "Sign in with Google",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                                text = "Sign in with Google to back up your journal snapshot to the cloud and restore seamlessly on new devices.",
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.5.sp),
+                                color = colors.textSecondary
+                            )
+                            Spacer(Modifier.height(14.dp))
+                            Button(
+                                onClick = onSignInWithGoogle,
+                                enabled = !isAuthLoading,
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Color(0xFFF5F5F7),
+                                    contentColor = Color(0xFF0A0A0C)
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 46.dp)
+                                    .testTag("backup_sign_in_google_button")
+                            ) {
+                                if (isAuthLoading) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        color = Color(0xFF0A0A0C),
+                                        strokeWidth = 2.dp
+                                    )
+                                } else {
+                                    Text(
+                                        text = "Sign in with Google",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(22.dp))
+                    HorizontalDivider(thickness = 1.dp, color = borderDividerColor)
+                    Spacer(Modifier.height(20.dp))
+
+                    // Section 2: Full Backup with Charts (.zip)
+                    Text(
+                        text = "Full Backup with Charts (.zip)",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = colors.textPrimary,
+                        maxLines = 2
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Packages your entire database plus all chart screenshots into one portable .zip archive.",
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.5.sp),
+                        color = colors.textSecondary
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    Button(
+                        onClick = onExportZip,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("export_zip_button"),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.gold,
+                            contentColor = colors.onAccent
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
+                    ) {
+                        Icon(Icons.Default.Upload, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Export Full Backup (.zip)",
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = onImportZip,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("import_zip_button"),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, colors.gold.copy(alpha = 0.5f)),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
+                    ) {
+                        Icon(Icons.Default.Download, contentDescription = null, tint = colors.gold, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Import Full Backup (.zip)",
+                            color = colors.gold,
+                            fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2
+                        )
+                    }
+
+                    Spacer(Modifier.height(22.dp))
+                    HorizontalDivider(thickness = 1.dp, color = borderDividerColor)
+                    Spacer(Modifier.height(20.dp))
+
+                    // Section 3: Data-Only Backup (JSON)
+                    Text(
+                        text = "Data-Only Backup (JSON)",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = colors.textPrimary,
+                        maxLines = 2
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Exports or restores database records in JSON format without chart image files.",
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.5.sp),
+                        color = colors.textSecondary
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onExportJson,
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("export_json_button"),
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, colors.border),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp)
+                        ) {
+                            Icon(Icons.Default.Upload, contentDescription = null, tint = colors.gold, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "Export JSON",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = colors.gold,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = onImportJson,
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("import_json_button"),
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, colors.border),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp)
+                        ) {
+                            Icon(Icons.Default.Download, contentDescription = null, tint = colors.textPrimary, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "Import JSON",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = colors.textPrimary,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2
                             )
                         }
                     }
-                }
-            }
 
-            TradingCard(contentPadding = PaddingValues(16.dp)) {
-                Text(
-                    text = "Full Backup with Charts (.zip)",
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = colors.textPrimary,
-                    maxLines = 2
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "Packages your entire database plus all chart screenshots into one portable .zip archive.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.textSecondary
-                )
-                Spacer(Modifier.height(14.dp))
-                Button(
-                    onClick = onExportZip,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 48.dp)
-                        .testTag("export_zip_button"),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.gold,
-                        contentColor = colors.onAccent
-                    ),
-                    shape = RoundedCornerShape(14.dp),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
-                ) {
-                    Icon(Icons.Default.Upload, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.height(22.dp))
+                    HorizontalDivider(thickness = 1.dp, color = borderDividerColor)
+                    Spacer(Modifier.height(20.dp))
+
+                    // Section 4: Spreadsheet Backup (CSV)
                     Text(
-                        text = "Export Full Backup (.zip)",
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center,
+                        text = "Spreadsheet Backup (CSV)",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = colors.textPrimary,
                         maxLines = 2
                     )
-                }
-                Spacer(Modifier.height(10.dp))
-                OutlinedButton(
-                    onClick = onImportZip,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 48.dp)
-                        .testTag("import_zip_button"),
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, colors.gold.copy(alpha = 0.5f)),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
-                ) {
-                    Icon(Icons.Default.Download, contentDescription = null, tint = colors.gold, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "Import Full Backup (.zip)",
-                        color = colors.gold,
-                        fontWeight = FontWeight.SemiBold,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2
+                        text = "Export or import trade rows for Excel, Google Sheets, or external analytics tools.",
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.5.sp),
+                        color = colors.textSecondary
                     )
-                }
-            }
-
-            TradingCard(contentPadding = PaddingValues(16.dp)) {
-                Text(
-                    text = "Data-Only Backup (JSON)",
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = colors.textPrimary,
-                    maxLines = 2
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "Exports or restores database records in JSON format without chart image files.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.textSecondary
-                )
-                Spacer(Modifier.height(14.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = onExportJson,
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 48.dp)
-                            .testTag("export_json_button"),
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, colors.border),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp)
+                    Spacer(Modifier.height(14.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(Icons.Default.Upload, contentDescription = null, tint = colors.gold, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = "Export JSON",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = colors.gold,
-                            textAlign = TextAlign.Center,
-                            maxLines = 2
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = onImportJson,
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 48.dp)
-                            .testTag("import_json_button"),
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, colors.border),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp)
-                    ) {
-                        Icon(Icons.Default.Download, contentDescription = null, tint = colors.textPrimary, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = "Import JSON",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.textPrimary,
-                            textAlign = TextAlign.Center,
-                            maxLines = 2
-                        )
-                    }
-                }
-            }
-
-            TradingCard(contentPadding = PaddingValues(16.dp)) {
-                Text(
-                    text = "Spreadsheet Backup (CSV)",
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = colors.textPrimary,
-                    maxLines = 2
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "Export or import trade rows for Excel, Google Sheets, or external analytics tools.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.textSecondary
-                )
-                Spacer(Modifier.height(14.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = onExportCsv,
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 48.dp)
-                            .testTag("export_csv_button"),
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, colors.border),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp)
-                    ) {
-                        Icon(Icons.Default.Upload, contentDescription = null, tint = colors.profit, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = "Export CSV",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = colors.profit,
-                            textAlign = TextAlign.Center,
-                            maxLines = 2
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = onImportCsv,
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 48.dp)
-                            .testTag("import_csv_button"),
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, colors.border),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp)
-                    ) {
-                        Icon(Icons.Default.Download, contentDescription = null, tint = colors.textPrimary, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = "Import CSV",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.textPrimary,
-                            textAlign = TextAlign.Center,
-                            maxLines = 2
-                        )
+                        OutlinedButton(
+                            onClick = onExportCsv,
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("export_csv_button"),
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, colors.border),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp)
+                        ) {
+                            Icon(Icons.Default.Upload, contentDescription = null, tint = colors.profit, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "Export CSV",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = colors.profit,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = onImportCsv,
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("import_csv_button"),
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, colors.border),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp)
+                        ) {
+                            Icon(Icons.Default.Download, contentDescription = null, tint = colors.textPrimary, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "Import CSV",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = colors.textPrimary,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2
+                            )
+                        }
                     }
                 }
             }
@@ -3697,6 +3747,7 @@ private fun SettingsStorageCleanupSubScreen(
     val colors = LocalTradingColors.current
     val haptics = LocalHapticFeedback.current
     var showResetDialog by remember { mutableStateOf(false) }
+    val borderDividerColor = Color.White.copy(alpha = 0.08f)
 
     LaunchedEffect(Unit) {
         onRefresh()
@@ -3707,225 +3758,178 @@ private fun SettingsStorageCleanupSubScreen(
             .fillMaxSize()
             .clearFocusOnTapOutside()
     ) {
-        SettingsTopHeader(
-            title = "Storage & Clean-Up",
-            onBack = onBack
-        )
+        SettingsBorderlessBackRow(onBack = onBack)
 
-        Column(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Card 1: Live Local Storage Summary Bento Card
-            TradingCard(contentPadding = PaddingValues(16.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(11.dp))
-                            .background(colors.surfaceElevated),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Storage,
-                            contentDescription = null,
-                            tint = colors.gold,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Local Storage",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = colors.textPrimary,
-                            maxLines = 1
-                        )
-                        Text(
-                            text = "On-device Room database & chart screenshots",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.textSecondary,
-                            maxLines = 2
-                        )
-                    }
-                    IconButton(
-                        onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onRefresh()
-                        },
-                        enabled = !isBusy,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("storage_refresh_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = "Refresh storage usage",
-                            tint = colors.textSecondary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(14.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    StorageMetricTile(
-                        label = "TRADES",
-                        value = storageSummary.totalTradesCount.toString(),
-                        modifier = Modifier.weight(1f)
-                    )
-                    StorageMetricTile(
-                        label = "CHARTS",
-                        value = storageSummary.screenshotFileCount.toString(),
-                        modifier = Modifier.weight(1f)
-                    )
-                    StorageMetricTile(
-                        label = "TOTAL SIZE",
-                        value = BackupManager.formatStorageBytes(storageSummary.totalBytes),
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                Spacer(Modifier.height(10.dp))
-
-                Text(
-                    text = "Database ${BackupManager.formatStorageBytes(storageSummary.databaseBytes)} · Screenshots ${BackupManager.formatStorageBytes(storageSummary.screenshotsBytes)}",
-                    style = MonoTypography.Tiny,
-                    color = colors.textMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            // Card 2: Orphaned Screenshot Clean-Up
-            TradingCard(contentPadding = PaddingValues(16.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(11.dp))
-                            .background(colors.surfaceElevated),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.CleaningServices,
-                            contentDescription = null,
-                            tint = colors.textPrimary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Screenshot Clean-Up",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = colors.textPrimary,
-                            maxLines = 1
-                        )
-                        Text(
-                            text = "Remove orphaned chart files not linked to any logged trade",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.textSecondary,
-                            maxLines = 2
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(14.dp))
-
-                OutlinedButton(
-                    onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onClearUnusedScreenshots()
-                    },
-                    enabled = !isBusy,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 48.dp)
-                        .testTag("clear_unused_screenshots_button"),
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(0.8.dp, colors.border),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = colors.surfaceElevated,
-                        contentColor = colors.textPrimary
-                    ),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.CleaningServices,
-                        contentDescription = null,
-                        tint = colors.gold,
-                        modifier = Modifier.size(17.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = if (isBusy) "Scanning..." else "Clear Unused Screenshots",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                        maxLines = 1
-                    )
-                }
-            }
-
-            // Card 3: Danger Zone - Reset All Data
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(22.dp),
-                color = colors.surface,
-                border = BorderStroke(0.8.dp, colors.loss.copy(alpha = 0.35f))
+            val viewportHeight = maxHeight
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                        .heightIn(min = viewportHeight)
+                        .padding(horizontal = 20.dp, vertical = 20.dp),
+                    verticalArrangement = Arrangement.Center
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(
+                        Text(
+                            text = "Storage & Clean-Up",
+                            style = MaterialTheme.typography.headlineMedium.copy(
+                                fontSize = 26.sp,
+                                lineHeight = 32.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = colors.textPrimary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onRefresh()
+                            },
+                            enabled = !isBusy,
                             modifier = Modifier
-                                .size(36.dp)
-                                .clip(RoundedCornerShape(11.dp))
-                                .background(colors.lossContainer),
-                            contentAlignment = Alignment.Center
+                                .size(48.dp)
+                                .testTag("storage_refresh_button")
                         ) {
                             Icon(
-                                imageVector = Icons.Default.WarningAmber,
-                                contentDescription = null,
-                                tint = colors.loss,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Reset All Data",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = colors.textPrimary,
-                                maxLines = 1
-                            )
-                            Text(
-                                text = "Clears all trades, MTM logs, partial exits, capital transactions, and screenshots. Keeps 1 Main Account, Future/Spot rules, and default strategies.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.textSecondary
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = "Refresh storage usage",
+                                tint = colors.textSecondary,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "On-device Room database & chart screenshots",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
+                        color = colors.textSecondary
+                    )
+
+                    Spacer(Modifier.height(22.dp))
+
+                    // Borderless 3-Column Live Storage Metrics
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        StorageMetricTile(
+                            label = "TRADES",
+                            value = storageSummary.totalTradesCount.toString(),
+                            modifier = Modifier.weight(1f)
+                        )
+                        StorageMetricTile(
+                            label = "CHARTS",
+                            value = storageSummary.screenshotFileCount.toString(),
+                            modifier = Modifier.weight(1f)
+                        )
+                        StorageMetricTile(
+                            label = "TOTAL SIZE",
+                            value = BackupManager.formatStorageBytes(storageSummary.totalBytes),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+
+                    Text(
+                        text = "Database ${BackupManager.formatStorageBytes(storageSummary.databaseBytes)} · Screenshots ${BackupManager.formatStorageBytes(storageSummary.screenshotsBytes)}",
+                        style = MonoTypography.Tiny.copy(fontSize = 12.sp),
+                        color = colors.textMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    Spacer(Modifier.height(22.dp))
+                    HorizontalDivider(thickness = 1.dp, color = borderDividerColor)
+                    Spacer(Modifier.height(20.dp))
+
+                    // Section 2: Orphaned Screenshot Clean-Up
+                    Text(
+                        text = "Screenshot Clean-Up",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = colors.textPrimary,
+                        maxLines = 1
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Remove orphaned chart files not linked to any logged trade",
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.5.sp),
+                        color = colors.textSecondary,
+                        maxLines = 2
+                    )
+
+                    Spacer(Modifier.height(14.dp))
+
+                    OutlinedButton(
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onClearUnusedScreenshots()
+                        },
+                        enabled = !isBusy,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("clear_unused_screenshots_button"),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.12f)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = Color(0xFF16161B),
+                            contentColor = colors.textPrimary
+                        ),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CleaningServices,
+                            contentDescription = null,
+                            tint = colors.gold,
+                            modifier = Modifier.size(17.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = if (isBusy) "Scanning..." else "Clear Unused Screenshots",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            maxLines = 1
+                        )
+                    }
+
+                    Spacer(Modifier.height(22.dp))
+                    HorizontalDivider(thickness = 1.dp, color = borderDividerColor)
+                    Spacer(Modifier.height(20.dp))
+
+                    // Section 3: Danger Zone - Reset All Data
+                    Text(
+                        text = "Reset All Data",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = colors.loss,
+                        maxLines = 1
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Clears all trades, MTM logs, partial exits, capital transactions, and screenshots. Keeps 1 Main Account, Future/Spot rules, and default strategies.",
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.5.sp),
+                        color = colors.textSecondary
+                    )
+
+                    Spacer(Modifier.height(14.dp))
 
                     Button(
                         onClick = {
@@ -3941,7 +3945,7 @@ private fun SettingsStorageCleanupSubScreen(
                         colors = ButtonDefaults.buttonColors(
                             containerColor = colors.lossContainer,
                             contentColor = colors.loss,
-                            disabledContainerColor = colors.surfaceElevated,
+                            disabledContainerColor = Color(0xFF16161B),
                             disabledContentColor = colors.textMuted
                         ),
                         border = BorderStroke(0.8.dp, colors.loss.copy(alpha = 0.45f)),
@@ -3961,8 +3965,6 @@ private fun SettingsStorageCleanupSubScreen(
                     }
                 }
             }
-
-            Spacer(Modifier.height(16.dp))
         }
     }
 
@@ -3985,33 +3987,31 @@ private fun StorageMetricTile(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalTradingColors.current
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(14.dp),
-        color = colors.surfaceElevated,
-        border = BorderStroke(0.8.dp, colors.border)
+    Column(
+        modifier = modifier.padding(vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 11.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Text(
-                text = label,
-                style = MonoTypography.Tiny.copy(fontSize = 10.sp, letterSpacing = 0.5.sp),
-                color = colors.textMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = value,
-                style = MonoTypography.Small.copy(fontWeight = FontWeight.Bold, fontSize = 15.sp),
-                color = colors.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+        Text(
+            text = label,
+            style = MonoTypography.Tiny.copy(
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                letterSpacing = 0.5.sp
+            ),
+            color = Color(0xFFD4D4D8),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = value,
+            style = MonoTypography.Medium.copy(
+                fontWeight = FontWeight.Bold,
+                fontSize = 18.sp
+            ),
+            color = colors.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -4158,6 +4158,32 @@ private fun ResetAllDataConfirmDialog(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SettingsBorderlessBackRow(
+    onBack: () -> Unit
+) {
+    val colors = LocalTradingColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 6.dp, end = 16.dp, top = 8.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconButton(
+            onClick = onBack,
+            modifier = Modifier
+                .size(48.dp)
+                .testTag("settings_back_button")
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = "Back",
+                tint = colors.textPrimary
+            )
         }
     }
 }
@@ -4544,25 +4570,47 @@ private fun SettingsLabeledNumberField(
     val colors = LocalTradingColors.current
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
+    val inputBg = Color(0xFF16161B)
     Column(modifier = modifier) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = if (enabled) colors.textSecondary else colors.textMuted,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium
+            ),
+            color = if (enabled) Color(0xFFD4D4D8) else colors.textMuted,
             maxLines = 2
         )
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(6.dp))
         OutlinedTextField(
             value = value,
             onValueChange = onValueChange,
             enabled = enabled,
             suffix = if (!suffix.isNullOrBlank()) {
-                { Text(suffix, style = MonoTypography.Tiny, color = colors.textMuted) }
+                {
+                    Text(
+                        text = suffix,
+                        style = MonoTypography.Small.copy(fontSize = 14.sp),
+                        color = colors.textMuted
+                    )
+                }
             } else {
                 null
             },
             singleLine = true,
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(14.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = inputBg,
+                unfocusedContainerColor = inputBg,
+                disabledContainerColor = inputBg.copy(alpha = 0.65f),
+                focusedBorderColor = colors.gold.copy(alpha = 0.75f),
+                unfocusedBorderColor = Color.White.copy(alpha = 0.10f),
+                disabledBorderColor = Color.White.copy(alpha = 0.05f),
+                focusedTextColor = colors.textPrimary,
+                unfocusedTextColor = colors.textPrimary,
+                disabledTextColor = colors.textMuted,
+                cursorColor = colors.gold
+            ),
             keyboardOptions = KeyboardOptions(
                 keyboardType = keyboardType,
                 imeAction = ImeAction.Done
@@ -4573,7 +4621,10 @@ private fun SettingsLabeledNumberField(
                     keyboardController?.hide()
                 }
             ),
-            textStyle = MonoTypography.Small,
+            textStyle = MonoTypography.Medium.copy(
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold
+            ),
             modifier = Modifier
                 .fillMaxWidth()
                 .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)

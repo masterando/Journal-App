@@ -21,6 +21,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -41,22 +42,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.GppBad
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.PriorityHigh
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.WarningAmber
@@ -72,6 +67,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -87,7 +83,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -109,7 +104,6 @@ import com.example.domain.RiskGuardrailsState
 import com.example.ui.Formatters
 import com.example.ui.LocalPrivacyMode
 import com.example.ui.components.clearFocusOnTapOutside
-import com.example.ui.components.pressScale
 import com.example.ui.theme.LocalTradingColors
 import com.example.ui.theme.MonoTypography
 import kotlinx.coroutines.delay
@@ -285,12 +279,6 @@ fun RulesScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = if (activeAlertCount > 0) Icons.Default.GppBad else Icons.Default.Shield,
-                        contentDescription = null,
-                        tint = if (activeAlertCount > 0) colors.loss else colors.gold,
-                        modifier = Modifier.size(20.dp)
-                    )
                     Text(
                         text = "Risk Limit",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
@@ -338,73 +326,100 @@ fun RulesScreen(
                     }
                 }
 
-                // 2x2 Bento Square Tiles
+                // Unified 2x2 Neutral Obsidian Risk Limit Container
                 val openRiskGuardrails = {
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onOpenRiskGuardrailsSettings()
                 }
-                Row(
+                val gridDividerColor = Color.White.copy(alpha = 0.08f)
+                Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    shape = RoundedCornerShape(20.dp),
+                    color = Color(0xFF1A1A20),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f))
                 ) {
-                    GuardrailPercentTile(
-                        title = "DAILY PNL",
-                        icon = Icons.AutoMirrored.Filled.TrendingUp,
-                        boundsLabel = formatCompactLimitBadge(
-                            guardrails.dailyLossLimitPct,
-                            guardrails.dailyProfitLimitPct
-                        ),
-                        currentPercent = guardrails.dailyPnlPercent,
-                        currentDollar = guardrails.dailyPnlDollar,
-                        lossLimitPercent = guardrails.dailyLossLimitPct,
-                        profitLimitPercent = guardrails.dailyProfitLimitPct,
-                        onClick = openRiskGuardrails,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("risk_limit_tile_daily_pnl")
-                    )
-                    GuardrailPercentTile(
-                        title = "WEEKLY PNL",
-                        icon = Icons.Default.DateRange,
-                        boundsLabel = formatCompactLimitBadge(
-                            guardrails.weeklyLossLimitPct,
-                            guardrails.weeklyProfitLimitPct
-                        ),
-                        currentPercent = guardrails.weeklyPnlPercent,
-                        currentDollar = guardrails.weeklyPnlDollar,
-                        lossLimitPercent = guardrails.weeklyLossLimitPct,
-                        profitLimitPercent = guardrails.weeklyProfitLimitPct,
-                        onClick = openRiskGuardrails,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("risk_limit_tile_weekly_pnl")
-                    )
-                }
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(IntrinsicSize.Min)
+                        ) {
+                            GuardrailPercentTile(
+                                title = "DAILY PNL",
+                                boundsLabel = formatCompactLimitBadge(
+                                    guardrails.dailyLossLimitPct,
+                                    guardrails.dailyProfitLimitPct
+                                ),
+                                currentPercent = guardrails.dailyPnlPercent,
+                                currentDollar = guardrails.dailyPnlDollar,
+                                lossLimitPercent = guardrails.dailyLossLimitPct,
+                                profitLimitPercent = guardrails.dailyProfitLimitPct,
+                                onClick = openRiskGuardrails,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .testTag("risk_limit_tile_daily_pnl")
+                            )
+                            VerticalDivider(
+                                modifier = Modifier.fillMaxHeight(),
+                                thickness = 1.dp,
+                                color = gridDividerColor
+                            )
+                            GuardrailPercentTile(
+                                title = "WEEKLY PNL",
+                                boundsLabel = formatCompactLimitBadge(
+                                    guardrails.weeklyLossLimitPct,
+                                    guardrails.weeklyProfitLimitPct
+                                ),
+                                currentPercent = guardrails.weeklyPnlPercent,
+                                currentDollar = guardrails.weeklyPnlDollar,
+                                lossLimitPercent = guardrails.weeklyLossLimitPct,
+                                profitLimitPercent = guardrails.weeklyProfitLimitPct,
+                                onClick = openRiskGuardrails,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .testTag("risk_limit_tile_weekly_pnl")
+                            )
+                        }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    GuardrailCountBar(
-                        title = "ACTIVE FUTURES",
-                        icon = Icons.Default.Bolt,
-                        current = guardrails.activeFuturesThisMonth,
-                        max = guardrails.maxActiveFutures,
-                        onClick = openRiskGuardrails,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("risk_limit_tile_active_futures")
-                    )
-                    GuardrailCountBar(
-                        title = "TRADES TODAY",
-                        icon = Icons.Default.Speed,
-                        current = guardrails.tradesToday,
-                        max = guardrails.maxTradesPerDay,
-                        onClick = openRiskGuardrails,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("risk_limit_tile_trades_today")
-                    )
+                        HorizontalDivider(
+                            thickness = 1.dp,
+                            color = gridDividerColor
+                        )
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(IntrinsicSize.Min)
+                        ) {
+                            GuardrailCountBar(
+                                title = "ACTIVE FUTURES",
+                                current = guardrails.activeFuturesThisMonth,
+                                max = guardrails.maxActiveFutures,
+                                onClick = openRiskGuardrails,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .testTag("risk_limit_tile_active_futures")
+                            )
+                            VerticalDivider(
+                                modifier = Modifier.fillMaxHeight(),
+                                thickness = 1.dp,
+                                color = gridDividerColor
+                            )
+                            GuardrailCountBar(
+                                title = "TRADES TODAY",
+                                current = guardrails.tradesToday,
+                                max = guardrails.maxTradesPerDay,
+                                onClick = openRiskGuardrails,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .testTag("risk_limit_tile_trades_today")
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1342,7 +1357,6 @@ private fun formatCompactLimitBadge(lossLimitPct: Double, profitLimitPct: Double
 @Composable
 private fun GuardrailPercentTile(
     title: String,
-    icon: ImageVector,
     boundsLabel: String,
     currentPercent: Double,
     currentDollar: Double,
@@ -1375,92 +1389,76 @@ private fun GuardrailPercentTile(
     Surface(
         onClick = onClick,
         interactionSource = interactionSource,
-        modifier = modifier
-            .defaultMinSize(minHeight = 148.dp)
-            .pressScale(interactionSource = interactionSource),
-        shape = RoundedCornerShape(22.dp),
-        color = colors.surface,
-        border = BorderStroke(
-            width = 0.8.dp,
-            color = if (isBreached) colors.loss.copy(alpha = 0.65f) else colors.border
-        )
+        modifier = modifier.defaultMinSize(minHeight = 122.dp),
+        color = if (isBreached) colors.loss.copy(alpha = 0.08f) else Color.Transparent
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 15.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Top Row: Tiny icon badge on top-left + circular check/alert indicator on top-right
+            // Top Row: Uppercase muted label on left + limit bounds & status indicator on right
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (isLoss) colors.lossContainer else colors.profitContainer),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = if (isLoss) colors.loss else colors.profit,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .size(22.dp)
-                        .clip(CircleShape)
-                        .background(if (isApproachingOrBreached) colors.lossContainer else colors.profitContainer),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = if (isApproachingOrBreached) Icons.Default.PriorityHigh else Icons.Default.Check,
-                        contentDescription = if (isApproachingOrBreached) "Limit warning" else "Within limit",
-                        tint = if (isApproachingOrBreached) colors.loss else colors.profit,
-                        modifier = Modifier.size(13.dp)
-                    )
-                }
-            }
-
-            // Middle: Uppercase muted title + limit pill + Large bold metric
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    text = title,
+                    style = MonoTypography.Tiny.copy(
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.5.sp
+                    ),
+                    color = colors.textMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = title,
-                        style = MonoTypography.Tiny.copy(
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.5.sp
-                        ),
-                        color = colors.textMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Text(
                         text = boundsLabel,
                         style = MonoTypography.Tiny.copy(fontSize = 10.sp),
-                        color = colors.textMuted.copy(alpha = 0.8f),
+                        color = colors.textMuted.copy(alpha = 0.85f),
                         maxLines = 1
                     )
+                    Box(
+                        modifier = Modifier
+                            .size(18.dp)
+                            .clip(CircleShape)
+                            .background(if (isApproachingOrBreached) colors.lossContainer else colors.profitContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isApproachingOrBreached) Icons.Default.PriorityHigh else Icons.Default.Check,
+                            contentDescription = if (isApproachingOrBreached) "Limit warning" else "Within limit",
+                            tint = if (isApproachingOrBreached) colors.loss else colors.profit,
+                            modifier = Modifier.size(11.dp)
+                        )
+                    }
                 }
+            }
+
+            // Middle: Large bold metric + dollar sub-readout
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = Formatters.formatPercent(currentPercent, showSign = true),
-                    style = MonoTypography.Large.copy(fontSize = 20.sp, fontWeight = FontWeight.Bold),
+                    style = MonoTypography.Large.copy(
+                        fontSize = 22.sp,
+                        lineHeight = 26.sp,
+                        fontWeight = FontWeight.Bold
+                    ),
                     color = valueColor,
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = Formatters.formatUsd(currentDollar, showSign = true, masked = isPrivacyMode),
-                    style = MonoTypography.Tiny.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium),
+                    style = MonoTypography.Tiny.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Medium),
                     color = colors.textSecondary,
                     maxLines = 1
                 )
@@ -1489,7 +1487,6 @@ private fun GuardrailPercentTile(
 @Composable
 private fun GuardrailCountBar(
     title: String,
-    icon: ImageVector,
     current: Int,
     max: Int,
     onClick: () -> Unit = {},
@@ -1508,59 +1505,21 @@ private fun GuardrailCountBar(
     Surface(
         onClick = onClick,
         interactionSource = interactionSource,
-        modifier = modifier
-            .defaultMinSize(minHeight = 148.dp)
-            .pressScale(interactionSource = interactionSource),
-        shape = RoundedCornerShape(22.dp),
-        color = colors.surface,
-        border = BorderStroke(
-            width = 0.8.dp,
-            color = if (isBreached) colors.loss.copy(alpha = 0.65f) else colors.border
-        )
+        modifier = modifier.defaultMinSize(minHeight = 122.dp),
+        color = if (isBreached) colors.loss.copy(alpha = 0.08f) else Color.Transparent
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 15.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Top Row: Tiny icon badge on top-left + circular check/alert indicator on top-right
+            // Top Row: Uppercase muted label on left + circular check/alert indicator on right
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(colors.goldContainer),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = colors.gold,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .size(22.dp)
-                        .clip(CircleShape)
-                        .background(if (isBreached) colors.lossContainer else colors.profitContainer),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = if (isBreached) Icons.Default.PriorityHigh else Icons.Default.Check,
-                        contentDescription = if (isBreached) "Max reached" else "Within limit",
-                        tint = if (isBreached) colors.loss else colors.profit,
-                        modifier = Modifier.size(13.dp)
-                    )
-                }
-            }
-
-            // Middle: Uppercase muted title + Large bold metric
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     text = title,
                     style = MonoTypography.Tiny.copy(
@@ -1570,17 +1529,42 @@ private fun GuardrailCountBar(
                     ),
                     color = colors.textMuted,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+
+                Box(
+                    modifier = Modifier
+                        .size(18.dp)
+                        .clip(CircleShape)
+                        .background(if (isBreached) colors.lossContainer else colors.profitContainer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (isBreached) Icons.Default.PriorityHigh else Icons.Default.Check,
+                        contentDescription = if (isBreached) "Max reached" else "Within limit",
+                        tint = if (isBreached) colors.loss else colors.profit,
+                        modifier = Modifier.size(11.dp)
+                    )
+                }
+            }
+
+            // Middle: Large bold metric + remaining count
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "$current / $max",
+                    style = MonoTypography.Large.copy(
+                        fontSize = 22.sp,
+                        lineHeight = 26.sp,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = tint,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "$current / $max",
-                    style = MonoTypography.Large.copy(fontSize = 20.sp, fontWeight = FontWeight.Bold),
-                    color = tint,
-                    maxLines = 1
-                )
-                Text(
                     text = if (isBreached) "Limit reached" else "${(max - current).coerceAtLeast(0)} remaining",
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
                     color = colors.textSecondary,
                     maxLines = 1
                 )

@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -50,12 +51,14 @@ import androidx.compose.material.icons.filled.DonutLarge
 import androidx.compose.material.icons.filled.LocalOffer
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -74,6 +77,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -86,9 +90,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.MtmUpdateEntity
 import com.example.data.RuleCheckStatus
+import com.example.data.TradeEntity
+import com.example.data.TradeStatus
 import com.example.domain.CategoryPerformanceStat
 import com.example.domain.DayPnlCell
 import com.example.domain.EquityPoint
@@ -103,6 +111,7 @@ import com.example.ui.theme.LocalTradingColors
 import com.example.ui.theme.MonoTypography
 import java.util.Calendar
 import java.util.Locale
+import java.util.TimeZone
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.hypot
@@ -111,7 +120,18 @@ import kotlin.math.roundToInt
 
 private val WEEK_HEADERS = listOf("M", "T", "W", "T", "F", "S", "S")
 
-// 1. ACCOUNT BALANCE LINE / AREA CHART
+private enum class BalanceChartMode { EQUITY, DRAWDOWN }
+
+@Immutable
+private data class DrawdownPoint(
+    val label: String,
+    val balance: Double,
+    val runningPeak: Double,
+    val ddDollar: Double,
+    val ddPercent: Double
+)
+
+// 1. ACCOUNT BALANCE LINE / AREA CHART (+ UNDERWATER DRAWDOWN MODE)
 @Composable
 fun AccountBalanceChartCard(
     points: List<EquityPoint>,
@@ -121,7 +141,37 @@ fun AccountBalanceChartCard(
 ) {
     val colors = LocalTradingColors.current
     val isPrivacyMode = LocalPrivacyMode.current
+    val haptics = LocalHapticFeedback.current
     var selectedIdx by remember(points) { mutableStateOf<Int?>(null) }
+    var chartMode by remember { mutableStateOf(BalanceChartMode.EQUITY) }
+    val isDrawdown = chartMode == BalanceChartMode.DRAWDOWN
+
+    val drawdownPoints = remember(points) {
+        var runningPeak = Double.NEGATIVE_INFINITY
+        points.map { point ->
+            if (point.balance > runningPeak) {
+                runningPeak = point.balance
+            }
+            val rawDdDollar = point.balance - runningPeak
+            val ddDollar = if (abs(rawDdDollar) < 1e-9) 0.0 else rawDdDollar
+            val rawDdPercent = if (runningPeak > 0.0) {
+                ((point.balance - runningPeak) / runningPeak) * 100.0
+            } else {
+                0.0
+            }
+            val ddPercent = if (abs(rawDdPercent) < 1e-9) 0.0 else rawDdPercent
+            DrawdownPoint(
+                label = point.label,
+                balance = point.balance,
+                runningPeak = runningPeak,
+                ddDollar = ddDollar,
+                ddPercent = ddPercent
+            )
+        }
+    }
+    val maxDrawdownPoint = remember(drawdownPoints) {
+        drawdownPoints.minByOrNull { it.ddPercent }
+    }
 
     TradingCard(modifier = modifier) {
         Row(
@@ -131,47 +181,102 @@ fun AccountBalanceChartCard(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Account Balance Curve",
+                    text = if (isDrawdown) "Drawdown Curve" else "Account Balance Curve",
                     style = MaterialTheme.typography.titleMedium,
                     color = colors.textPrimary,
                     maxLines = 2
                 )
                 Text(
-                    text = "Tap any point to inspect equity",
+                    text = if (isDrawdown) "Tap any point to inspect drawdown" else "Tap any point to inspect equity",
                     style = MaterialTheme.typography.labelMedium,
                     color = colors.textSecondary,
                     maxLines = 2
                 )
             }
-            val activePoint = selectedIdx?.let { points.getOrNull(it) } ?: points.lastOrNull()
-            if (activePoint != null) {
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        text = Formatters.formatUsd(activePoint.balance, masked = isPrivacyMode),
-                        style = MonoTypography.Medium.copy(fontWeight = FontWeight.Bold),
-                        color = colors.gold,
-                        maxLines = 1
-                    )
-                    Text(
-                        text = if (activePoint.deltaDollar != 0.0) {
-                            "${activePoint.label} (${Formatters.formatUsd(activePoint.deltaDollar, true, masked = isPrivacyMode)})"
-                        } else activePoint.label,
-                        style = MonoTypography.Tiny,
-                        color = if (activePoint.deltaDollar >= 0) colors.profit else colors.loss,
-                        textAlign = TextAlign.End,
-                        maxLines = 2
-                    )
+            if (!isDrawdown) {
+                val activePoint = selectedIdx?.let { points.getOrNull(it) } ?: points.lastOrNull()
+                if (activePoint != null) {
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            text = Formatters.formatUsd(activePoint.balance, masked = isPrivacyMode),
+                            style = MonoTypography.Medium.copy(fontWeight = FontWeight.Bold),
+                            color = colors.gold,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = if (activePoint.deltaDollar != 0.0) {
+                                "${activePoint.label} (${Formatters.formatUsd(activePoint.deltaDollar, true, masked = isPrivacyMode)})"
+                            } else activePoint.label,
+                            style = MonoTypography.Tiny,
+                            color = if (activePoint.deltaDollar >= 0) colors.profit else colors.loss,
+                            textAlign = TextAlign.End,
+                            maxLines = 2
+                        )
+                    }
+                }
+            } else {
+                val inspectedDd = selectedIdx?.let { drawdownPoints.getOrNull(it) }
+                val activeDd = inspectedDd ?: maxDrawdownPoint ?: drawdownPoints.lastOrNull()
+                if (activeDd != null) {
+                    val ddPrefix = inspectedDd?.label ?: "Max"
+                    val ddUsdStr = Formatters.formatUsd(activeDd.ddDollar, masked = isPrivacyMode)
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            text = Formatters.formatPercent(activeDd.ddPercent),
+                            style = MonoTypography.Medium.copy(fontWeight = FontWeight.Bold),
+                            color = if (activeDd.ddPercent < 0.0) colors.loss else colors.profit,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = "$ddPrefix ($ddUsdStr)",
+                            style = MonoTypography.Tiny,
+                            color = if (activeDd.ddDollar < 0.0) colors.loss else colors.textSecondary,
+                            textAlign = TextAlign.End,
+                            maxLines = 2
+                        )
+                    }
                 }
             }
         }
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(10.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            BalanceChartModeToggle(
+                selectedMode = chartMode,
+                onSelect = { newMode ->
+                    if (newMode != chartMode) {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        chartMode = newMode
+                    }
+                }
+            )
+            if (isDrawdown && drawdownPoints.isNotEmpty()) {
+                val latestDd = drawdownPoints.last()
+                Text(
+                    text = "Now ${Formatters.formatPercent(latestDd.ddPercent)}",
+                    style = MonoTypography.Tiny,
+                    color = if (latestDd.ddPercent < 0.0) colors.loss.copy(alpha = 0.85f) else colors.textMuted,
+                    maxLines = 1
+                )
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
 
         if (points.size < 2) {
             Box(modifier = Modifier.fillMaxWidth()) {
                 EmptyChartPlaceholder(
                     icon = Icons.AutoMirrored.Filled.ShowChart,
-                    message = "Log at least 1 closed trade to plot your equity curve."
+                    message = if (isDrawdown) {
+                        "Log at least 1 closed trade to plot your drawdown curve."
+                    } else {
+                        "Log at least 1 closed trade to plot your equity curve."
+                    }
                 )
                 if (onOpenAiCoach != null) {
                     FloatingChartAiButton(
@@ -195,15 +300,29 @@ fun AccountBalanceChartCard(
                     ((points[idx].balance - padMin) / span).toFloat().coerceIn(0f, 1f)
                 }
             }
+            val drawdownDepths = remember(drawdownPoints) {
+                val maxDepth = drawdownPoints.maxOfOrNull { abs(it.ddPercent) } ?: 0.0
+                val paddedMaxDepth = if (maxDepth > 0.0) maxDepth * 1.15 else 5.0
+                FloatArray(drawdownPoints.size) { idx ->
+                    (abs(drawdownPoints[idx].ddPercent) / paddedMaxDepth).toFloat().coerceIn(0f, 1f)
+                }
+            }
             val isPositiveOverall = remember(points) {
                 points.last().balance >= points.first().balance
             }
-            val lineColor = if (isPositiveOverall) colors.profit else colors.loss
+            val activeLineColor = if (isDrawdown) {
+                colors.loss
+            } else if (isPositiveOverall) {
+                colors.profit
+            } else {
+                colors.loss
+            }
             val gridColor = colors.border.copy(alpha = 0.35f)
+            val zeroBaselineColor = colors.textMuted.copy(alpha = 0.55f)
             val selectedGuideColor = colors.gold.copy(alpha = 0.6f)
             val goldColor = colors.gold
-            val animProgress = remember(points) { Animatable(0f) }
-            LaunchedEffect(points) {
+            val animProgress = remember(points, chartMode) { Animatable(0f) }
+            LaunchedEffect(points, chartMode) {
                 animProgress.animateTo(
                     targetValue = 1f,
                     animationSpec = tween(durationMillis = 550, easing = FastOutSlowInEasing)
@@ -217,41 +336,34 @@ fun AccountBalanceChartCard(
                         .height(180.dp)
                         .pointerInput(points) {
                             detectTapGestures { offset ->
-                                val stepX = size.width / (points.size - 1).coerceAtLeast(1)
-                                val idx = (offset.x / stepX).roundToInt().coerceIn(0, points.lastIndex)
+                                val leftPadPx = 8.dp.toPx()
+                                val rightPadPx = 8.dp.toPx()
+                                val usableW = (size.width - leftPadPx - rightPadPx).coerceAtLeast(1f)
+                                val stepX = usableW / (points.size - 1).coerceAtLeast(1)
+                                val idx = ((offset.x - leftPadPx) / stepX).roundToInt().coerceIn(0, points.lastIndex)
                                 selectedIdx = idx
                             }
                         }
                         .drawWithCache {
                             val leftPad = 8.dp.toPx()
                             val rightPad = 8.dp.toPx()
-                            val topPad = 12.dp.toPx()
+                            val topPad = if (isDrawdown) 18.dp.toPx() else 12.dp.toPx()
                             val bottomPad = 12.dp.toPx()
                             val chartW = (size.width - leftPad - rightPad).coerceAtLeast(1f)
                             val chartH = (size.height - topPad - bottomPad).coerceAtLeast(1f)
-                            val count = normalizedYs.size
+                            val count = if (isDrawdown) drawdownDepths.size else normalizedYs.size
                             val denom = (count - 1).coerceAtLeast(1)
+                            val bottomY = topPad + chartH
 
                             val coords = Array(count) { idx ->
                                 val x = leftPad + (idx.toFloat() / denom) * chartW
-                                val y = topPad + chartH - normalizedYs[idx] * chartH
+                                val y = if (isDrawdown) {
+                                    topPad + drawdownDepths[idx] * chartH
+                                } else {
+                                    bottomY - normalizedYs[idx] * chartH
+                                }
                                 Offset(x, y)
                             }
-
-                            val fillPath = Path().apply {
-                                moveTo(coords.first().x, topPad + chartH)
-                                for (i in coords.indices) {
-                                    lineTo(coords[i].x, coords[i].y)
-                                }
-                                lineTo(coords.last().x, topPad + chartH)
-                                close()
-                            }
-
-                            val fillBrush = Brush.verticalGradient(
-                                colors = listOf(lineColor.copy(alpha = 0.30f), Color.Transparent),
-                                startY = topPad,
-                                endY = topPad + chartH
-                            )
 
                             val linePath = Path().apply {
                                 moveTo(coords.first().x, coords.first().y)
@@ -263,28 +375,85 @@ fun AccountBalanceChartCard(
                                 }
                             }
 
+                            val fillPath = Path().apply {
+                                val anchorY = if (isDrawdown) topPad else bottomY
+                                moveTo(coords.first().x, anchorY)
+                                lineTo(coords.first().x, coords.first().y)
+                                for (i in 1 until coords.size) {
+                                    val prev = coords[i - 1]
+                                    val cur = coords[i]
+                                    val midX = (prev.x + cur.x) / 2f
+                                    cubicTo(midX, prev.y, midX, cur.y, cur.x, cur.y)
+                                }
+                                lineTo(coords.last().x, anchorY)
+                                close()
+                            }
+
+                            val fillBrush = if (isDrawdown) {
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        activeLineColor.copy(alpha = 0.06f),
+                                        activeLineColor.copy(alpha = 0.34f)
+                                    ),
+                                    startY = topPad,
+                                    endY = bottomY
+                                )
+                            } else {
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        activeLineColor.copy(alpha = 0.30f),
+                                        Color.Transparent
+                                    ),
+                                    startY = topPad,
+                                    endY = bottomY
+                                )
+                            }
+
                             val lineStroke = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round)
                             val gridStrokePx = 1.dp.toPx()
+                            val baselineStrokePx = 1.1.dp.toPx()
+                            val baselineDash = PathEffect.dashPathEffect(
+                                floatArrayOf(5.dp.toPx(), 4.dp.toPx()),
+                                0f
+                            )
                             val guideStrokePx = 1.2.dp.toPx()
                             val selectedRadiusPx = 5.5.dp.toPx()
                             val normalRadiusPx = 3.5.dp.toPx()
                             val endX = size.width - rightPad
-                            val bottomY = topPad + chartH
 
                             onDrawBehind {
-                                for (g in 0..3) {
-                                    val y = topPad + (chartH / 3f) * g
+                                if (isDrawdown) {
                                     drawLine(
-                                        color = gridColor,
-                                        start = Offset(leftPad, y),
-                                        end = Offset(endX, y),
-                                        strokeWidth = gridStrokePx
+                                        color = zeroBaselineColor,
+                                        start = Offset(leftPad, topPad),
+                                        end = Offset(endX, topPad),
+                                        strokeWidth = baselineStrokePx,
+                                        pathEffect = baselineDash
                                     )
+                                    for (g in 1..3) {
+                                        val y = topPad + (chartH / 3f) * g
+                                        drawLine(
+                                            color = gridColor,
+                                            start = Offset(leftPad, y),
+                                            end = Offset(endX, y),
+                                            strokeWidth = gridStrokePx
+                                        )
+                                    }
+                                } else {
+                                    for (g in 0..3) {
+                                        val y = topPad + (chartH / 3f) * g
+                                        drawLine(
+                                            color = gridColor,
+                                            start = Offset(leftPad, y),
+                                            end = Offset(endX, y),
+                                            strokeWidth = gridStrokePx
+                                        )
+                                    }
                                 }
 
                                 clipRect(right = size.width * animProgress.value) {
                                     drawPath(path = fillPath, brush = fillBrush)
-                                    drawPath(path = linePath, color = lineColor, style = lineStroke)
+                                    drawPath(path = linePath, color = activeLineColor, style = lineStroke)
 
                                     val activeSelection = selectedIdx
                                     for (idx in coords.indices) {
@@ -299,7 +468,7 @@ fun AccountBalanceChartCard(
                                             )
                                         }
                                         drawCircle(
-                                            color = if (isSelected) goldColor else lineColor,
+                                            color = if (isSelected) goldColor else activeLineColor,
                                             radius = if (isSelected) selectedRadiusPx else normalRadiusPx,
                                             center = pt
                                         )
@@ -308,6 +477,18 @@ fun AccountBalanceChartCard(
                             }
                         }
                 )
+
+                if (isDrawdown) {
+                    Text(
+                        text = "0%",
+                        style = MonoTypography.Tiny.copy(fontSize = 9.sp),
+                        color = colors.textMuted.copy(alpha = 0.8f),
+                        maxLines = 1,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(start = 8.dp, top = 1.dp)
+                    )
+                }
 
                 if (onOpenAiCoach != null) {
                     FloatingChartAiButton(
@@ -331,6 +512,85 @@ fun AccountBalanceChartCard(
                 }
                 Text(points.last().label, style = MonoTypography.Tiny, color = colors.textMuted, maxLines = 1)
             }
+        }
+    }
+}
+
+@Composable
+private fun BalanceChartModeToggle(
+    selectedMode: BalanceChartMode,
+    onSelect: (BalanceChartMode) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalTradingColors.current
+    Surface(
+        modifier = modifier.testTag("balance_chart_mode_toggle"),
+        shape = RoundedCornerShape(10.dp),
+        color = colors.pillSurface,
+        border = BorderStroke(0.8.dp, colors.border)
+    ) {
+        Row(
+            modifier = Modifier.padding(2.5.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            BalanceChartModeSegment(
+                label = "Equity",
+                selected = selectedMode == BalanceChartMode.EQUITY,
+                activeBg = colors.gold,
+                activeContent = colors.onAccent,
+                onClick = { onSelect(BalanceChartMode.EQUITY) },
+                modifier = Modifier.testTag("balance_chart_mode_equity")
+            )
+            BalanceChartModeSegment(
+                label = "Drawdown",
+                selected = selectedMode == BalanceChartMode.DRAWDOWN,
+                activeBg = colors.loss,
+                activeContent = Color.White,
+                onClick = { onSelect(BalanceChartMode.DRAWDOWN) },
+                modifier = Modifier.testTag("balance_chart_mode_drawdown")
+            )
+        }
+    }
+}
+
+@Composable
+private fun BalanceChartModeSegment(
+    label: String,
+    selected: Boolean,
+    activeBg: Color,
+    activeContent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    horizontalPadding: Dp = 12.dp
+) {
+    val colors = LocalTradingColors.current
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) activeBg else Color.Transparent,
+        label = "balance_mode_bg_$label"
+    )
+    val textColor by animateColorAsState(
+        targetValue = if (selected) activeContent else colors.textSecondary,
+        label = "balance_mode_fg_$label"
+    )
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(8.dp),
+        color = bgColor,
+        modifier = modifier.defaultMinSize(minHeight = 30.dp)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.padding(horizontal = horizontalPadding, vertical = 5.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                ),
+                color = textColor,
+                maxLines = 1
+            )
         }
     }
 }
@@ -383,18 +643,117 @@ private fun FloatingChartAiButton(
     }
 }
 
-// 2. MONTHLY GAIN VS LOSS GROUPED BAR CHART
+private enum class GainLossChartMode { MONTHLY, R_DIST, MFE }
+
+@Immutable
+private data class RDistBucket(
+    val key: String,
+    val label: String,
+    val count: Int
+)
+
+@Immutable
+private data class MfeComparisonPoint(
+    val tradeId: Long,
+    val pairShort: String,
+    val peakMfeR: Double,
+    val finalR: Double,
+    val capturePct: Double?
+)
+
+// 2. MONTHLY GAIN VS LOSS / R-MULTIPLE DISTRIBUTION / MFE VS FINAL PNL BAR CHART
 @Composable
 fun GainLossGroupedBarChartCard(
     data: List<MonthlyGainLossPoint>,
+    closedTrades: List<TradeEntity> = emptyList(),
+    mtmUpdatesByTradeId: Map<Long, List<MtmUpdateEntity>> = emptyMap(),
     modifier: Modifier = Modifier
 ) {
     val colors = LocalTradingColors.current
     val isPrivacyMode = LocalPrivacyMode.current
     val displayCurrency = Formatters.displayCurrency
+    val haptics = LocalHapticFeedback.current
     var selectedIdx by remember(data) { mutableStateOf<Int?>(null) }
+    var selectedMfeIdx by remember(closedTrades, mtmUpdatesByTradeId) { mutableStateOf<Int?>(null) }
+    var chartMode by remember { mutableStateOf(GainLossChartMode.MONTHLY) }
+    val isRDist = chartMode == GainLossChartMode.R_DIST
+    val isMfe = chartMode == GainLossChartMode.MFE
 
-    TradingCard(modifier = modifier) {
+    val validClosedTrades = remember(closedTrades) {
+        closedTrades.filter { it.status != TradeStatus.RUN.name }
+    }
+    val avgR = remember(validClosedTrades) {
+        if (validClosedTrades.isNotEmpty()) {
+            validClosedTrades.map { it.pnlRMultiple }.average()
+        } else {
+            0.0
+        }
+    }
+    val rBuckets = remember(validClosedTrades) {
+        var ltMinus1 = 0
+        var minus1 = 0
+        var be = 0
+        var plus1To2 = 0
+        var plus2To3 = 0
+        var gtPlus3 = 0
+        validClosedTrades.forEach { t ->
+            val r = t.pnlRMultiple
+            when {
+                r < -1.15 -> ltMinus1++
+                r < -0.25 -> minus1++
+                r <= 0.25 -> be++
+                r < 2.0 -> plus1To2++
+                r < 3.0 -> plus2To3++
+                else -> gtPlus3++
+            }
+        }
+        listOf(
+            RDistBucket("lt_m1", "< -1R", ltMinus1),
+            RDistBucket("m1", "-1R", minus1),
+            RDistBucket("be", "BE", be),
+            RDistBucket("p1_2", "+1-2R", plus1To2),
+            RDistBucket("p2_3", "+2-3R", plus2To3),
+            RDistBucket("gt_p3", "> +3R", gtPlus3)
+        )
+    }
+
+    val mfePoints = remember(validClosedTrades, mtmUpdatesByTradeId) {
+        validClosedTrades
+            .filter { t -> !mtmUpdatesByTradeId[t.id].isNullOrEmpty() }
+            .sortedByDescending { it.closeTimeMillis ?: it.openTimeMillis }
+            .take(10)
+            .reversed()
+            .map { t ->
+                val updates = mtmUpdatesByTradeId[t.id].orEmpty()
+                val maxMtmR = updates.maxOfOrNull { it.unrealizedPnlR } ?: 0.0
+                val peakMfeR = maxOf(0.0, maxMtmR, t.pnlRMultiple)
+                val finalR = t.pnlRMultiple
+                val capturePct = if (peakMfeR > 0.0) {
+                    ((finalR.coerceAtLeast(0.0) / peakMfeR) * 100.0).coerceIn(0.0, 100.0)
+                } else {
+                    null
+                }
+                val cleanPair = t.pair.trim()
+                    .substringBefore("/")
+                    .removeSuffix("USDT")
+                    .removeSuffix("USD")
+                    .ifBlank { t.pair.trim().take(5) }
+                    .take(6)
+                MfeComparisonPoint(
+                    tradeId = t.id,
+                    pairShort = cleanPair,
+                    peakMfeR = peakMfeR,
+                    finalR = finalR,
+                    capturePct = capturePct
+                )
+            }
+    }
+    val avgCapturePct = remember(mfePoints) {
+        val capturable = mfePoints.mapNotNull { it.capturePct }
+        if (capturable.isNotEmpty()) capturable.average() else 0.0
+    }
+
+    TradingCard(modifier = modifier.testTag("gain_loss_chart_card")) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -402,25 +761,110 @@ fun GainLossGroupedBarChartCard(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Gain vs. Loss (Monthly)",
+                    text = when (chartMode) {
+                        GainLossChartMode.MONTHLY -> "Gain vs. Loss (Monthly)"
+                        GainLossChartMode.R_DIST -> "R-Multiple Distribution"
+                        GainLossChartMode.MFE -> "MFE vs. Final PnL"
+                    },
                     style = MaterialTheme.typography.titleMedium,
                     color = colors.textPrimary,
                     maxLines = 2
                 )
                 Text(
-                    text = "Gross profit vs. gross loss per month",
+                    text = when (chartMode) {
+                        GainLossChartMode.MONTHLY -> "Gross profit vs. gross loss per month"
+                        GainLossChartMode.R_DIST -> "Closed trade frequency by realized R"
+                        GainLossChartMode.MFE -> "Peak unrealized R vs. closed R"
+                    },
                     style = MaterialTheme.typography.labelMedium,
                     color = colors.textSecondary,
                     maxLines = 2
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                LegendDot(color = colors.profit, label = "Gain")
-                LegendDot(color = colors.loss, label = "Loss")
+            when (chartMode) {
+                GainLossChartMode.MONTHLY -> {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        LegendDot(color = colors.profit, label = "Gain")
+                        LegendDot(color = colors.loss, label = "Loss")
+                    }
+                }
+                GainLossChartMode.R_DIST -> {
+                    if (validClosedTrades.isNotEmpty()) {
+                        val avgRColor = when {
+                            avgR > 0.0 -> colors.profit
+                            avgR < 0.0 -> colors.loss
+                            else -> colors.textSecondary
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = avgRColor.copy(alpha = 0.14f),
+                            border = BorderStroke(0.6.dp, avgRColor.copy(alpha = 0.35f)),
+                            modifier = Modifier.testTag("r_dist_avg_r_badge")
+                        ) {
+                            Text(
+                                text = "Avg R: ${Formatters.formatR(avgR)}",
+                                style = MonoTypography.Tiny.copy(fontWeight = FontWeight.Bold),
+                                color = avgRColor,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+                GainLossChartMode.MFE -> {
+                    if (mfePoints.isNotEmpty()) {
+                        val captureColor = when {
+                            avgCapturePct >= 70.0 -> colors.profit
+                            avgCapturePct >= 40.0 -> colors.warning
+                            else -> colors.loss
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = captureColor.copy(alpha = 0.14f),
+                            border = BorderStroke(0.6.dp, captureColor.copy(alpha = 0.35f)),
+                            modifier = Modifier.testTag("mfe_avg_capture_badge")
+                        ) {
+                            Text(
+                                text = String.format(Locale.US, "Avg Capture: %.0f%%", avgCapturePct),
+                                style = MonoTypography.Tiny.copy(fontWeight = FontWeight.Bold),
+                                color = captureColor,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
             }
         }
 
-        if (selectedIdx != null && data.getOrNull(selectedIdx!!) != null) {
+        Spacer(Modifier.height(10.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            GainLossChartModeToggle(
+                selectedMode = chartMode,
+                onSelect = { newMode ->
+                    if (newMode != chartMode) {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        chartMode = newMode
+                    }
+                }
+            )
+            if (isMfe && mfePoints.isNotEmpty()) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    LegendDot(color = colors.profit.copy(alpha = 0.45f), label = "MFE")
+                    LegendDot(color = colors.profit, label = "Final")
+                }
+            }
+        }
+
+        if (chartMode == GainLossChartMode.MONTHLY && selectedIdx != null && data.getOrNull(selectedIdx!!) != null) {
             val item = data[selectedIdx!!]
             Spacer(Modifier.height(10.dp))
             Surface(
@@ -460,184 +904,567 @@ fun GainLossGroupedBarChartCard(
                     }
                 }
             }
+        } else if (isMfe && selectedMfeIdx != null && mfePoints.getOrNull(selectedMfeIdx!!) != null) {
+            val pt = mfePoints[selectedMfeIdx!!]
+            val finalColor = when {
+                pt.finalR > 0.0 -> colors.profit
+                pt.finalR < 0.0 -> colors.loss
+                else -> colors.textMuted
+            }
+            Spacer(Modifier.height(10.dp))
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = colors.surfaceElevated,
+                border = BorderStroke(0.5.dp, colors.border.copy(alpha = 0.35f))
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = pt.pairShort,
+                        style = MonoTypography.Small.copy(fontWeight = FontWeight.Bold),
+                        color = colors.gold,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = "MFE ${Formatters.formatR(pt.peakMfeR)}",
+                        style = MonoTypography.Tiny.copy(fontWeight = FontWeight.SemiBold),
+                        color = colors.profit.copy(alpha = 0.8f),
+                        maxLines = 1
+                    )
+                    Text(
+                        text = "Final ${Formatters.formatR(pt.finalR)}",
+                        style = MonoTypography.Tiny.copy(fontWeight = FontWeight.SemiBold),
+                        color = finalColor,
+                        maxLines = 1
+                    )
+                    if (pt.capturePct != null) {
+                        Text(
+                            text = String.format(Locale.US, "%.0f%%", pt.capturePct),
+                            style = MonoTypography.Tiny.copy(fontWeight = FontWeight.Bold),
+                            color = colors.textSecondary,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
         }
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(14.dp))
 
-        if (data.isEmpty()) {
+        val isEmptyState = when (chartMode) {
+            GainLossChartMode.MONTHLY -> data.isEmpty()
+            GainLossChartMode.R_DIST -> validClosedTrades.isEmpty()
+            GainLossChartMode.MFE -> mfePoints.isEmpty()
+        }
+        if (isEmptyState) {
             EmptyChartPlaceholder(
                 icon = Icons.Default.BarChart,
-                message = "No closed monthly trades in this period."
+                message = when (chartMode) {
+                    GainLossChartMode.MONTHLY -> "No closed monthly trades in this period."
+                    GainLossChartMode.R_DIST -> "No closed trades to plot R-multiple distribution."
+                    GainLossChartMode.MFE -> "Log MTM updates on trades to compare Peak MFE against Final PnL."
+                }
             )
         } else {
-            val maxVal = remember(data) {
-                data.maxOf { max(it.totalGain, it.totalLossAbs) }.coerceAtLeast(1.0)
-            }
-            val gainLabels = remember(data, isPrivacyMode, displayCurrency) {
-                data.map { if (it.totalGain > 0.0) Formatters.formatCompactUsd(it.totalGain, masked = isPrivacyMode) else "" }
-            }
-            val lossLabels = remember(data, isPrivacyMode, displayCurrency) {
-                data.map { if (it.totalLossAbs > 0.0) Formatters.formatCompactUsd(-it.totalLossAbs, masked = isPrivacyMode) else "" }
-            }
-            val animProgress = remember(data) { Animatable(0f) }
-            LaunchedEffect(data) {
+            val animProgress = remember(data, rBuckets, mfePoints, chartMode) { Animatable(0f) }
+            LaunchedEffect(data, rBuckets, mfePoints, chartMode) {
                 animProgress.animateTo(
                     targetValue = 1f,
                     animationSpec = tween(durationMillis = 550, easing = FastOutSlowInEasing)
                 )
             }
-            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                val minGroupWidth = 84.dp
-                val groupSpacing = 10.dp
-                val requiredWidth = minGroupWidth * data.size + groupSpacing * (data.size - 1).coerceAtLeast(0)
-                val useScroll = requiredWidth > maxWidth
-                val rowMod = if (useScroll) {
-                    Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(top = 8.dp)
-                        .height(206.dp)
-                } else {
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp)
-                        .height(206.dp)
-                }
 
-                Row(
-                    modifier = rowMod,
-                    horizontalArrangement = Arrangement.spacedBy(groupSpacing),
-                    verticalAlignment = Alignment.Bottom
-                ) {
-                    data.forEachIndexed { idx, item ->
-                        val gainFrac = (item.totalGain / maxVal).toFloat().coerceIn(0f, 1f)
-                        val lossFrac = (item.totalLossAbs / maxVal).toFloat().coerceIn(0f, 1f)
-                        val isSelected = selectedIdx == idx
-                        val colMod = if (useScroll) Modifier.width(minGroupWidth) else Modifier.weight(1f)
+            when (chartMode) {
+                GainLossChartMode.MONTHLY -> {
+                    val maxVal = remember(data) {
+                        data.maxOf { max(it.totalGain, it.totalLossAbs) }.coerceAtLeast(1.0)
+                    }
+                    val gainLabels = remember(data, isPrivacyMode, displayCurrency) {
+                        data.map { if (it.totalGain > 0.0) Formatters.formatCompactUsd(it.totalGain, masked = isPrivacyMode) else "" }
+                    }
+                    val lossLabels = remember(data, isPrivacyMode, displayCurrency) {
+                        data.map { if (it.totalLossAbs > 0.0) Formatters.formatCompactUsd(-it.totalLossAbs, masked = isPrivacyMode) else "" }
+                    }
+                    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                        val minGroupWidth = 84.dp
+                        val groupSpacing = 10.dp
+                        val requiredWidth = minGroupWidth * data.size + groupSpacing * (data.size - 1).coerceAtLeast(0)
+                        val useScroll = requiredWidth > maxWidth
+                        val rowMod = if (useScroll) {
+                            Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(top = 8.dp)
+                                .height(206.dp)
+                        } else {
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp)
+                                .height(206.dp)
+                        }
 
-                        Column(
-                            modifier = colMod
-                                .background(
-                                    color = if (isSelected) colors.surfaceElevated else Color.Transparent,
-                                    shape = RoundedCornerShape(10.dp)
-                                )
-                                .clickable { selectedIdx = if (isSelected) null else idx }
-                                .padding(top = 8.dp, bottom = 6.dp, start = 4.dp, end = 4.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Bottom
+                        Row(
+                            modifier = rowMod,
+                            horizontalArrangement = Arrangement.spacedBy(groupSpacing),
+                            verticalAlignment = Alignment.Bottom
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-                                verticalAlignment = Alignment.Bottom
-                            ) {
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Bottom
-                                ) {
-                                    if (item.totalGain > 0.0) {
-                                        Box(
-                                            modifier = Modifier.wrapContentWidth(unbounded = true),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(
-                                                text = gainLabels[idx],
-                                                style = MonoTypography.Tiny.copy(
-                                                    fontSize = 10.sp,
-                                                    fontWeight = FontWeight.SemiBold
-                                                ),
-                                                color = colors.profit,
-                                                maxLines = 1,
-                                                softWrap = false,
-                                                overflow = TextOverflow.Visible
-                                            )
-                                        }
-                                        Spacer(Modifier.height(4.dp))
-                                    }
-                                    val gainBarColor = if (item.totalGain > 0) colors.profit else colors.border.copy(alpha = 0.35f)
-                                    Spacer(
-                                        modifier = Modifier
-                                            .fillMaxWidth(0.82f)
-                                            .height((122.dp * gainFrac).coerceAtLeast(if (item.totalGain > 0) 6.dp else 2.dp))
-                                            .drawBehind {
-                                                val barH = size.height * animProgress.value
-                                                if (barH > 0f) {
-                                                    val r = 5.dp.toPx().coerceAtMost(size.width / 2f)
-                                                    clipRect {
-                                                        drawRoundRect(
-                                                            color = gainBarColor,
-                                                            topLeft = Offset(0f, size.height - barH),
-                                                            size = Size(size.width, barH + r),
-                                                            cornerRadius = CornerRadius(r, r)
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                    )
-                                }
+                            data.forEachIndexed { idx, item ->
+                                val gainFrac = (item.totalGain / maxVal).toFloat().coerceIn(0f, 1f)
+                                val lossFrac = (item.totalLossAbs / maxVal).toFloat().coerceIn(0f, 1f)
+                                val isSelected = selectedIdx == idx
+                                val colMod = if (useScroll) Modifier.width(minGroupWidth) else Modifier.weight(1f)
 
                                 Column(
-                                    modifier = Modifier.weight(1f),
+                                    modifier = colMod
+                                        .background(
+                                            color = if (isSelected) colors.surfaceElevated else Color.Transparent,
+                                            shape = RoundedCornerShape(10.dp)
+                                        )
+                                        .clickable { selectedIdx = if (isSelected) null else idx }
+                                        .padding(top = 8.dp, bottom = 6.dp, start = 4.dp, end = 4.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.Bottom
                                 ) {
-                                    if (item.totalLossAbs > 0.0) {
-                                        Box(
-                                            modifier = Modifier.wrapContentWidth(unbounded = true),
-                                            contentAlignment = Alignment.Center
+                                    Row(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                                        verticalAlignment = Alignment.Bottom
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.Bottom
                                         ) {
-                                            Text(
-                                                text = lossLabels[idx],
-                                                style = MonoTypography.Tiny.copy(
-                                                    fontSize = 10.sp,
-                                                    fontWeight = FontWeight.SemiBold
-                                                ),
-                                                color = colors.loss,
-                                                maxLines = 1,
-                                                softWrap = false,
-                                                overflow = TextOverflow.Visible
+                                            if (item.totalGain > 0.0) {
+                                                Box(
+                                                    modifier = Modifier.wrapContentWidth(unbounded = true),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Text(
+                                                        text = gainLabels[idx],
+                                                        style = MonoTypography.Tiny.copy(
+                                                            fontSize = 10.sp,
+                                                            fontWeight = FontWeight.SemiBold
+                                                        ),
+                                                        color = colors.profit,
+                                                        maxLines = 1,
+                                                        softWrap = false,
+                                                        overflow = TextOverflow.Visible
+                                                    )
+                                                }
+                                                Spacer(Modifier.height(4.dp))
+                                            }
+                                            val gainBarColor = if (item.totalGain > 0) colors.profit else colors.border.copy(alpha = 0.35f)
+                                            Spacer(
+                                                modifier = Modifier
+                                                    .fillMaxWidth(0.82f)
+                                                    .height((122.dp * gainFrac).coerceAtLeast(if (item.totalGain > 0) 6.dp else 2.dp))
+                                                    .drawBehind {
+                                                        val barH = size.height * animProgress.value
+                                                        if (barH > 0f) {
+                                                            val r = 5.dp.toPx().coerceAtMost(size.width / 2f)
+                                                            clipRect {
+                                                                drawRoundRect(
+                                                                    color = gainBarColor,
+                                                                    topLeft = Offset(0f, size.height - barH),
+                                                                    size = Size(size.width, barH + r),
+                                                                    cornerRadius = CornerRadius(r, r)
+                                                                )
+                                                            }
+                                                        }
+                                                    }
                                             )
                                         }
-                                        Spacer(Modifier.height(4.dp))
-                                    }
-                                    val lossBarColor = if (item.totalLossAbs > 0) colors.loss else colors.border.copy(alpha = 0.35f)
-                                    Spacer(
-                                        modifier = Modifier
-                                            .fillMaxWidth(0.82f)
-                                            .height((122.dp * lossFrac).coerceAtLeast(if (item.totalLossAbs > 0) 6.dp else 2.dp))
-                                            .drawBehind {
-                                                val barH = size.height * animProgress.value
-                                                if (barH > 0f) {
-                                                    val r = 5.dp.toPx().coerceAtMost(size.width / 2f)
-                                                    clipRect {
-                                                        drawRoundRect(
-                                                            color = lossBarColor,
-                                                            topLeft = Offset(0f, size.height - barH),
-                                                            size = Size(size.width, barH + r),
-                                                            cornerRadius = CornerRadius(r, r)
-                                                        )
-                                                    }
+
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.Bottom
+                                        ) {
+                                            if (item.totalLossAbs > 0.0) {
+                                                Box(
+                                                    modifier = Modifier.wrapContentWidth(unbounded = true),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Text(
+                                                        text = lossLabels[idx],
+                                                        style = MonoTypography.Tiny.copy(
+                                                            fontSize = 10.sp,
+                                                            fontWeight = FontWeight.SemiBold
+                                                        ),
+                                                        color = colors.loss,
+                                                        maxLines = 1,
+                                                        softWrap = false,
+                                                        overflow = TextOverflow.Visible
+                                                    )
                                                 }
+                                                Spacer(Modifier.height(4.dp))
                                             }
+                                            val lossBarColor = if (item.totalLossAbs > 0) colors.loss else colors.border.copy(alpha = 0.35f)
+                                            Spacer(
+                                                modifier = Modifier
+                                                    .fillMaxWidth(0.82f)
+                                                    .height((122.dp * lossFrac).coerceAtLeast(if (item.totalLossAbs > 0) 6.dp else 2.dp))
+                                                    .drawBehind {
+                                                        val barH = size.height * animProgress.value
+                                                        if (barH > 0f) {
+                                                            val r = 5.dp.toPx().coerceAtMost(size.width / 2f)
+                                                            clipRect {
+                                                                drawRoundRect(
+                                                                    color = lossBarColor,
+                                                                    topLeft = Offset(0f, size.height - barH),
+                                                                    size = Size(size.width, barH + r),
+                                                                    cornerRadius = CornerRadius(r, r)
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                            )
+                                        }
+                                    }
+
+                                    Spacer(Modifier.height(8.dp))
+                                    Text(
+                                        text = item.monthLabel,
+                                        style = MonoTypography.Tiny.copy(fontWeight = FontWeight.SemiBold),
+                                        color = if (isSelected) colors.gold else colors.textSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
+                        }
+                    }
+                }
 
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                text = item.monthLabel,
-                                style = MonoTypography.Tiny.copy(fontWeight = FontWeight.SemiBold),
-                                color = if (isSelected) colors.gold else colors.textSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                GainLossChartMode.R_DIST -> {
+                    val maxBucketCount = remember(rBuckets) {
+                        rBuckets.maxOfOrNull { it.count }?.coerceAtLeast(1) ?: 1
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp)
+                            .height(206.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.Bottom
+                    ) {
+                        rBuckets.forEach { bucket ->
+                            val frac = (bucket.count.toFloat() / maxBucketCount.toFloat()).coerceIn(0f, 1f)
+                            val accentColor = when (bucket.key) {
+                                "lt_m1" -> colors.loss
+                                "m1" -> colors.loss.copy(alpha = 0.68f)
+                                "be" -> colors.textMuted
+                                "p1_2" -> colors.profit.copy(alpha = 0.62f)
+                                "p2_3" -> colors.profit.copy(alpha = 0.82f)
+                                else -> colors.profit
+                            }
+                            val barColor = if (bucket.count > 0) accentColor else colors.border.copy(alpha = 0.35f)
+
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(top = 8.dp, bottom = 6.dp, start = 2.dp, end = 2.dp)
+                                    .testTag("r_dist_bucket_${bucket.key}"),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Bottom
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth(),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Bottom
+                                ) {
+                                    if (bucket.count > 0) {
+                                        Box(
+                                            modifier = Modifier.wrapContentWidth(unbounded = true),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = bucket.count.toString(),
+                                                style = MonoTypography.Tiny.copy(
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.SemiBold
+                                                ),
+                                                color = accentColor,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Visible
+                                            )
+                                        }
+                                        Spacer(Modifier.height(4.dp))
+                                    }
+                                    Spacer(
+                                        modifier = Modifier
+                                            .fillMaxWidth(0.76f)
+                                            .height((122.dp * frac).coerceAtLeast(if (bucket.count > 0) 6.dp else 2.dp))
+                                            .drawBehind {
+                                                val barH = size.height * animProgress.value
+                                                if (barH > 0f) {
+                                                    val r = 5.dp.toPx().coerceAtMost(size.width / 2f)
+                                                    clipRect {
+                                                        drawRoundRect(
+                                                            color = barColor,
+                                                            topLeft = Offset(0f, size.height - barH),
+                                                            size = Size(size.width, barH + r),
+                                                            cornerRadius = CornerRadius(r, r)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                    )
+                                }
+
+                                Spacer(Modifier.height(8.dp))
+                                Box(
+                                    modifier = Modifier.wrapContentWidth(unbounded = true),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = bucket.label,
+                                        style = MonoTypography.Tiny.copy(
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        ),
+                                        color = if (bucket.count > 0) colors.textSecondary else colors.textMuted,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Visible
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                GainLossChartMode.MFE -> {
+                    val maxAbsR = remember(mfePoints) {
+                        mfePoints.maxOfOrNull { max(it.peakMfeR, abs(it.finalR)) }?.coerceAtLeast(0.5) ?: 1.0
+                    }
+                    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                        val minGroupWidth = 66.dp
+                        val groupSpacing = 8.dp
+                        val requiredWidth = minGroupWidth * mfePoints.size + groupSpacing * (mfePoints.size - 1).coerceAtLeast(0)
+                        val useScroll = requiredWidth > maxWidth
+                        val rowMod = if (useScroll) {
+                            Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(top = 8.dp)
+                                .height(206.dp)
+                        } else {
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp)
+                                .height(206.dp)
+                        }
+
+                        Row(
+                            modifier = rowMod,
+                            horizontalArrangement = Arrangement.spacedBy(groupSpacing),
+                            verticalAlignment = Alignment.Bottom
+                        ) {
+                            mfePoints.forEachIndexed { idx, pt ->
+                                val mfeFrac = (pt.peakMfeR / maxAbsR).toFloat().coerceIn(0f, 1f)
+                                val finalFrac = (abs(pt.finalR) / maxAbsR).toFloat().coerceIn(0f, 1f)
+                                val isSelected = selectedMfeIdx == idx
+                                val colMod = if (useScroll) Modifier.width(minGroupWidth) else Modifier.weight(1f)
+                                val peakBarColor = if (pt.peakMfeR > 0.0) {
+                                    colors.profit.copy(alpha = 0.32f)
+                                } else {
+                                    colors.border.copy(alpha = 0.35f)
+                                }
+                                val finalBarColor = when {
+                                    pt.finalR > 0.0 -> colors.profit
+                                    pt.finalR < 0.0 -> colors.loss
+                                    else -> colors.textMuted
+                                }
+
+                                Column(
+                                    modifier = colMod
+                                        .background(
+                                            color = if (isSelected) colors.surfaceElevated else Color.Transparent,
+                                            shape = RoundedCornerShape(10.dp)
+                                        )
+                                        .clickable { selectedMfeIdx = if (isSelected) null else idx }
+                                        .padding(top = 8.dp, bottom = 6.dp, start = 4.dp, end = 4.dp)
+                                        .testTag("mfe_trade_col_$idx"),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Bottom
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                                        verticalAlignment = Alignment.Bottom
+                                    ) {
+                                        // Peak MFE Bar
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.Bottom
+                                        ) {
+                                            if (pt.peakMfeR > 0.0) {
+                                                Box(
+                                                    modifier = Modifier.wrapContentWidth(unbounded = true),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Text(
+                                                        text = String.format(Locale.US, "+%.1f", pt.peakMfeR),
+                                                        style = MonoTypography.Tiny.copy(
+                                                            fontSize = 9.5.sp,
+                                                            fontWeight = FontWeight.SemiBold
+                                                        ),
+                                                        color = colors.profit.copy(alpha = 0.72f),
+                                                        maxLines = 1,
+                                                        softWrap = false,
+                                                        overflow = TextOverflow.Visible
+                                                    )
+                                                }
+                                                Spacer(Modifier.height(4.dp))
+                                            }
+                                            Spacer(
+                                                modifier = Modifier
+                                                    .fillMaxWidth(0.84f)
+                                                    .height((122.dp * mfeFrac).coerceAtLeast(if (pt.peakMfeR > 0.0) 6.dp else 2.dp))
+                                                    .drawBehind {
+                                                        val barH = size.height * animProgress.value
+                                                        if (barH > 0f) {
+                                                            val r = 5.dp.toPx().coerceAtMost(size.width / 2f)
+                                                            clipRect {
+                                                                drawRoundRect(
+                                                                    color = peakBarColor,
+                                                                    topLeft = Offset(0f, size.height - barH),
+                                                                    size = Size(size.width, barH + r),
+                                                                    cornerRadius = CornerRadius(r, r)
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                            )
+                                        }
+
+                                        // Final PnL Bar
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.Bottom
+                                        ) {
+                                            Box(
+                                                modifier = Modifier.wrapContentWidth(unbounded = true),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = if (pt.finalR > 0.0) {
+                                                        String.format(Locale.US, "+%.1f", pt.finalR)
+                                                    } else {
+                                                        String.format(Locale.US, "%.1f", pt.finalR)
+                                                    },
+                                                    style = MonoTypography.Tiny.copy(
+                                                        fontSize = 9.5.sp,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    ),
+                                                    color = finalBarColor,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    overflow = TextOverflow.Visible
+                                                )
+                                            }
+                                            Spacer(Modifier.height(4.dp))
+                                            Spacer(
+                                                modifier = Modifier
+                                                    .fillMaxWidth(0.84f)
+                                                    .height((122.dp * finalFrac).coerceAtLeast(if (pt.finalR != 0.0) 6.dp else 3.dp))
+                                                    .drawBehind {
+                                                        val barH = size.height * animProgress.value
+                                                        if (barH > 0f) {
+                                                            val r = 5.dp.toPx().coerceAtMost(size.width / 2f)
+                                                            clipRect {
+                                                                drawRoundRect(
+                                                                    color = finalBarColor,
+                                                                    topLeft = Offset(0f, size.height - barH),
+                                                                    size = Size(size.width, barH + r),
+                                                                    cornerRadius = CornerRadius(r, r)
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                            )
+                                        }
+                                    }
+
+                                    Spacer(Modifier.height(8.dp))
+                                    Text(
+                                        text = pt.pairShort,
+                                        style = MonoTypography.Tiny.copy(fontWeight = FontWeight.SemiBold),
+                                        color = if (isSelected) colors.gold else colors.textSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun GainLossChartModeToggle(
+    selectedMode: GainLossChartMode,
+    onSelect: (GainLossChartMode) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalTradingColors.current
+    Surface(
+        modifier = modifier.testTag("gain_loss_chart_mode_toggle"),
+        shape = RoundedCornerShape(10.dp),
+        color = colors.pillSurface,
+        border = BorderStroke(0.8.dp, colors.border)
+    ) {
+        Row(
+            modifier = Modifier.padding(2.5.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            BalanceChartModeSegment(
+                label = "Monthly",
+                selected = selectedMode == GainLossChartMode.MONTHLY,
+                activeBg = colors.gold,
+                activeContent = colors.onAccent,
+                onClick = { onSelect(GainLossChartMode.MONTHLY) },
+                horizontalPadding = 10.dp,
+                modifier = Modifier.testTag("gain_loss_chart_mode_monthly")
+            )
+            BalanceChartModeSegment(
+                label = "R-Dist",
+                selected = selectedMode == GainLossChartMode.R_DIST,
+                activeBg = colors.gold,
+                activeContent = colors.onAccent,
+                onClick = { onSelect(GainLossChartMode.R_DIST) },
+                horizontalPadding = 10.dp,
+                modifier = Modifier.testTag("gain_loss_chart_mode_r_dist")
+            )
+            BalanceChartModeSegment(
+                label = "MFE",
+                selected = selectedMode == GainLossChartMode.MFE,
+                activeBg = colors.gold,
+                activeContent = colors.onAccent,
+                onClick = { onSelect(GainLossChartMode.MFE) },
+                horizontalPadding = 10.dp,
+                modifier = Modifier.testTag("gain_loss_chart_mode_mfe")
+            )
         }
     }
 }
@@ -1420,16 +2247,297 @@ private fun PsychologyTogglePill(
     }
 }
 
-// 5B. TRADING SESSION PERFORMANCE CARD (LOCAL / UTC)
+@Immutable
+private data class ExecutionGradeBucketStat(
+    val key: String,
+    val label: String,
+    val tradeCount: Int,
+    val winRate: Double,
+    val avgR: Double,
+    val netPnl: Double
+)
+
+// 5A-2. EXECUTION GRADE VS. PNL BAR CHART
+@Composable
+fun ExecutionGradePnlChartCard(
+    closedTrades: List<TradeEntity>,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalTradingColors.current
+    val isPrivacyMode = LocalPrivacyMode.current
+
+    val gradedTrades = remember(closedTrades) {
+        closedTrades.filter { it.status != TradeStatus.RUN.name && it.grade in 1..10 }
+    }
+
+    val avgGrade = remember(gradedTrades) {
+        if (gradedTrades.isNotEmpty()) {
+            gradedTrades.map { it.grade }.average()
+        } else {
+            null
+        }
+    }
+
+    val buckets = remember(gradedTrades) {
+        fun buildBucket(key: String, label: String, matching: List<TradeEntity>): ExecutionGradeBucketStat {
+            val wins = matching.count { t ->
+                t.status == TradeStatus.TP.name || (t.status == TradeStatus.CLOSE.name && t.pnlDollar > 0.0)
+            }
+            val losses = matching.count { t ->
+                t.status == TradeStatus.SL.name || (t.status == TradeStatus.CLOSE.name && t.pnlDollar < 0.0)
+            }
+            return ExecutionGradeBucketStat(
+                key = key,
+                label = label,
+                tradeCount = matching.size,
+                winRate = if (wins + losses > 0) (wins.toDouble() / (wins + losses)) * 100.0 else 0.0,
+                avgR = if (matching.isNotEmpty()) matching.map { it.pnlRMultiple }.average() else 0.0,
+                netPnl = matching.sumOf { it.pnlDollar }
+            )
+        }
+        listOf(
+            buildBucket("a", "A-Grade (8–10)", gradedTrades.filter { it.grade >= 8 }),
+            buildBucket("b", "B-Grade (5–7)", gradedTrades.filter { it.grade in 5..7 }),
+            buildBucket("c", "C-Grade (1–4)", gradedTrades.filter { it.grade in 1..4 })
+        )
+    }
+
+    TradingCard(modifier = modifier.testTag("execution_grade_pnl_card")) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Execution Grade vs. PnL",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.textPrimary,
+                    maxLines = 2
+                )
+                Text(
+                    text = "Win rate, avg R & net PnL by setup grade",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.textSecondary,
+                    maxLines = 2
+                )
+            }
+            if (avgGrade != null) {
+                val gradePillColor = when {
+                    avgGrade >= 8.0 -> colors.profit
+                    avgGrade >= 5.0 -> colors.warning
+                    else -> colors.loss
+                }
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = gradePillColor.copy(alpha = 0.14f),
+                    border = BorderStroke(0.6.dp, gradePillColor.copy(alpha = 0.35f)),
+                    modifier = Modifier.testTag("execution_grade_avg_pill")
+                ) {
+                    Text(
+                        text = String.format(Locale.US, "★ %.1f / 10", avgGrade),
+                        style = MonoTypography.Tiny.copy(fontWeight = FontWeight.Bold),
+                        color = gradePillColor,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
+
+        if (gradedTrades.isEmpty()) {
+            EmptyChartPlaceholder(
+                icon = Icons.Default.Star,
+                message = "Close graded trades to see how execution quality drives your PnL."
+            )
+        } else {
+            val animProgress = remember(buckets) { Animatable(0f) }
+            LaunchedEffect(buckets) {
+                animProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 550, easing = FastOutSlowInEasing)
+                )
+            }
+            val trackColor = colors.surfaceElevated
+
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                buckets.forEach { stat ->
+                    val hasTrades = stat.tradeCount > 0
+                    val wrFrac = (stat.winRate / 100.0).toFloat().coerceIn(0f, 1f)
+                    val targetFrac = if (hasTrades) wrFrac.coerceAtLeast(0.05f) else 0f
+                    val barColor = when (stat.key) {
+                        "a" -> colors.profit
+                        "b" -> colors.warning
+                        else -> colors.loss
+                    }
+                    val pnlColor = when {
+                        !hasTrades -> colors.textMuted
+                        stat.netPnl > 0.0 -> colors.profit
+                        stat.netPnl < 0.0 -> colors.loss
+                        else -> colors.gold
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("execution_grade_row_${stat.key}"),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${stat.label} (${stat.tradeCount})",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = if (hasTrades) colors.textPrimary else colors.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = if (hasTrades) {
+                                    Formatters.formatUsd(stat.netPnl, showSign = true, masked = isPrivacyMode)
+                                } else {
+                                    "—"
+                                },
+                                style = MonoTypography.Small.copy(fontWeight = FontWeight.Bold),
+                                color = pnlColor,
+                                maxLines = 1,
+                                modifier = Modifier.graphicsLayer { alpha = animProgress.value }
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .graphicsLayer { alpha = animProgress.value },
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (hasTrades) {
+                                Text(
+                                    text = String.format(Locale.US, "%.0f%% WR", stat.winRate),
+                                    style = MonoTypography.Tiny,
+                                    color = colors.textSecondary,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = "Avg ${Formatters.formatR(stat.avgR)}",
+                                    style = MonoTypography.Tiny.copy(fontWeight = FontWeight.SemiBold),
+                                    color = when {
+                                        stat.avgR > 0.0 -> colors.profit
+                                        stat.avgR < 0.0 -> colors.loss
+                                        else -> colors.textSecondary
+                                    },
+                                    maxLines = 1
+                                )
+                            } else {
+                                Text(
+                                    text = "No trades",
+                                    style = MonoTypography.Tiny,
+                                    color = colors.textMuted,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+
+                        Spacer(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(10.dp)
+                                .clip(RoundedCornerShape(5.dp))
+                                .drawBehind {
+                                    drawRect(color = trackColor)
+                                    val barW = size.width * targetFrac * animProgress.value
+                                    if (barW > 0f) {
+                                        val corner = size.height / 2f
+                                        drawRoundRect(
+                                            color = barColor,
+                                            size = Size(barW, size.height),
+                                            cornerRadius = CornerRadius(corner, corner)
+                                        )
+                                    }
+                                }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private enum class SessionBreakdownMode { SESSION, DAY }
+
+@Immutable
+private data class WeekdayPerformanceStat(
+    val calendarDayOfWeek: Int,
+    val shortLabel: String,
+    val tradeCount: Int,
+    val winRate: Double,
+    val netPnl: Double
+)
+
+private val WEEKDAY_ORDER = listOf(
+    Calendar.MONDAY to "Mon",
+    Calendar.TUESDAY to "Tue",
+    Calendar.WEDNESDAY to "Wed",
+    Calendar.THURSDAY to "Thu",
+    Calendar.FRIDAY to "Fri",
+    Calendar.SATURDAY to "Sat",
+    Calendar.SUNDAY to "Sun"
+)
+
+// 5B. TRADING SESSION & DAY-OF-WEEK PERFORMANCE CARD (LOCAL / UTC)
 @Composable
 fun SessionPerformanceChartCard(
     sessions: List<SessionPerformanceStat>,
+    closedTrades: List<TradeEntity> = emptyList(),
     sessionTimezone: String = Formatters.sessionTimezone,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalTradingColors.current
+    val isPrivacyMode = LocalPrivacyMode.current
+    val haptics = LocalHapticFeedback.current
+    var breakdownMode by remember { mutableStateOf(SessionBreakdownMode.SESSION) }
+    val isDayMode = breakdownMode == SessionBreakdownMode.DAY
+
     val tzBadge = remember(sessionTimezone) {
         Formatters.sessionTimezoneBadge(sessionTimezone)
+    }
+
+    val weekdayStats = remember(closedTrades, sessionTimezone) {
+        val tz = if (sessionTimezone.equals("UTC", ignoreCase = true)) {
+            TimeZone.getTimeZone("UTC")
+        } else {
+            TimeZone.getDefault()
+        }
+        val cal = Calendar.getInstance(tz)
+        val grouped = closedTrades
+            .filter { it.status != TradeStatus.RUN.name }
+            .groupBy { trade ->
+                cal.timeInMillis = trade.openTimeMillis
+                cal.get(Calendar.DAY_OF_WEEK)
+            }
+        WEEKDAY_ORDER.map { (calDay, shortLabel) ->
+            val matching = grouped[calDay].orEmpty()
+            val wins = matching.count { t ->
+                t.status == TradeStatus.TP.name || (t.status == TradeStatus.CLOSE.name && t.pnlDollar > 0.0)
+            }
+            val losses = matching.count { t ->
+                t.status == TradeStatus.SL.name || (t.status == TradeStatus.CLOSE.name && t.pnlDollar < 0.0)
+            }
+            WeekdayPerformanceStat(
+                calendarDayOfWeek = calDay,
+                shortLabel = shortLabel,
+                tradeCount = matching.size,
+                winRate = if (wins + losses > 0) (wins.toDouble() / (wins + losses)) * 100.0 else 0.0,
+                netPnl = matching.sumOf { it.pnlDollar }
+            )
+        }
     }
 
     TradingCard(
@@ -1442,13 +2550,17 @@ fun SessionPerformanceChartCard(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Trading Session Performance",
+                    text = if (isDayMode) "Day-of-Week Performance" else "Trading Session Performance",
                     style = MaterialTheme.typography.titleMedium,
                     color = colors.textPrimary,
                     maxLines = 2
                 )
                 Text(
-                    text = "Win rate & net PnL by $tzBadge entry session",
+                    text = if (isDayMode) {
+                        "Win rate & net PnL by $tzBadge entry weekday"
+                    } else {
+                        "Win rate & net PnL by $tzBadge entry session"
+                    },
                     style = MaterialTheme.typography.labelMedium,
                     color = colors.textSecondary,
                     maxLines = 2
@@ -1469,111 +2581,276 @@ fun SessionPerformanceChartCard(
             }
         }
 
+        Spacer(Modifier.height(10.dp))
+
+        SessionBreakdownModeToggle(
+            selectedMode = breakdownMode,
+            onSelect = { newMode ->
+                if (newMode != breakdownMode) {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    breakdownMode = newMode
+                }
+            }
+        )
+
         Spacer(Modifier.height(14.dp))
 
         val hasAnySessionTrades = remember(sessions) { sessions.any { it.tradeCount > 0 } }
-        if (!hasAnySessionTrades) {
+        val hasAnyWeekdayTrades = remember(weekdayStats) { weekdayStats.any { it.tradeCount > 0 } }
+        val hasActiveData = if (isDayMode) hasAnyWeekdayTrades else hasAnySessionTrades
+
+        if (!hasActiveData) {
             EmptyChartPlaceholder(
                 icon = Icons.Default.Schedule,
-                message = "Close trades to analyze performance across Asia, London, New York, and Off-Session hours."
+                message = if (isDayMode) {
+                    "Close trades to analyze performance across Monday through Sunday."
+                } else {
+                    "Close trades to analyze performance across Asia, London, New York, and Off-Session hours."
+                }
             )
         } else {
-            val maxAbsPnl = remember(sessions) {
-                sessions.maxOfOrNull { abs(it.netPnl) }?.coerceAtLeast(1.0) ?: 1.0
-            }
-            val animProgress = remember(sessions) { Animatable(0f) }
-            LaunchedEffect(sessions) {
+            val animProgress = remember(sessions, weekdayStats, breakdownMode) { Animatable(0f) }
+            LaunchedEffect(sessions, weekdayStats, breakdownMode) {
                 animProgress.animateTo(
                     targetValue = 1f,
                     animationSpec = tween(durationMillis = 550, easing = FastOutSlowInEasing)
                 )
             }
             val trackColor = colors.surface
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                sessions.forEach { stat ->
-                    val hasTrades = stat.tradeCount > 0
-                    val barFrac = if (hasTrades) (abs(stat.netPnl) / maxAbsPnl).toFloat().coerceIn(0.05f, 1f) else 0f
-                    val pnlColor = when {
-                        !hasTrades -> colors.textMuted
-                        stat.netPnl > 0.0 -> colors.profit
-                        stat.netPnl < 0.0 -> colors.loss
-                        else -> colors.gold
-                    }
 
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = colors.surfaceElevated,
-                        border = BorderStroke(
-                            width = 0.5.dp,
-                            color = if (hasTrades) colors.border.copy(alpha = 0.35f) else colors.border.copy(alpha = 0.2f)
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+            if (!isDayMode) {
+                val maxAbsPnl = remember(sessions) {
+                    sessions.maxOfOrNull { abs(it.netPnl) }?.coerceAtLeast(1.0) ?: 1.0
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    sessions.forEach { stat ->
+                        val hasTrades = stat.tradeCount > 0
+                        val barFrac = if (hasTrades) (abs(stat.netPnl) / maxAbsPnl).toFloat().coerceIn(0.05f, 1f) else 0f
+                        val pnlColor = when {
+                            !hasTrades -> colors.textMuted
+                            stat.netPnl > 0.0 -> colors.profit
+                            stat.netPnl < 0.0 -> colors.loss
+                            else -> colors.gold
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = colors.surfaceElevated,
+                            border = BorderStroke(
+                                width = 0.5.dp,
+                                color = if (hasTrades) colors.border.copy(alpha = 0.35f) else colors.border.copy(alpha = 0.2f)
+                            ),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = stat.label,
-                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                        color = if (hasTrades) colors.textPrimary else colors.textSecondary,
-                                        maxLines = 2
-                                    )
-                                    val windowLabel = remember(stat.session, sessionTimezone) {
-                                        Formatters.formatSessionWindow(stat.session, sessionTimezone)
-                                    }
-                                    Text(
-                                        text = windowLabel,
-                                        style = MonoTypography.Tiny,
-                                        color = colors.textMuted,
-                                        maxLines = 2
-                                    )
-                                }
-                                Column(horizontalAlignment = Alignment.End) {
-                                    Text(
-                                        text = if (hasTrades) Formatters.formatUsd(stat.netPnl, showSign = true, masked = LocalPrivacyMode.current) else "—",
-                                        style = MonoTypography.Small.copy(fontWeight = FontWeight.Bold),
-                                        color = pnlColor,
-                                        maxLines = 1
-                                    )
-                                    Text(
-                                        text = if (hasTrades) String.format(Locale.US, "%.0f%% WR", stat.winRate) else "No trades",
-                                        style = MonoTypography.Tiny,
-                                        color = if (hasTrades) colors.gold else colors.textMuted,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-                            Spacer(
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(8.dp)
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .drawBehind {
-                                        drawRect(color = trackColor)
-                                        val barW = size.width * barFrac * animProgress.value
-                                        if (barW > 0f) {
-                                            val corner = size.height / 2f
-                                            drawRoundRect(
-                                                color = pnlColor,
-                                                size = Size(barW, size.height),
-                                                cornerRadius = CornerRadius(corner, corner)
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = stat.label,
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                            color = if (hasTrades) colors.textPrimary else colors.textSecondary,
+                                            maxLines = 2
+                                        )
+                                        val windowLabel = remember(stat.session, sessionTimezone) {
+                                            Formatters.formatSessionWindow(stat.session, sessionTimezone)
+                                        }
+                                        Text(
+                                            text = windowLabel,
+                                            style = MonoTypography.Tiny,
+                                            color = colors.textMuted,
+                                            maxLines = 2
+                                        )
+                                    }
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text(
+                                            text = if (hasTrades) Formatters.formatUsd(stat.netPnl, showSign = true, masked = isPrivacyMode) else "—",
+                                            style = MonoTypography.Small.copy(fontWeight = FontWeight.Bold),
+                                            color = pnlColor,
+                                            maxLines = 1
+                                        )
+                                        Text(
+                                            text = if (hasTrades) String.format(Locale.US, "%.0f%% WR", stat.winRate) else "No trades",
+                                            style = MonoTypography.Tiny,
+                                            color = if (hasTrades) colors.gold else colors.textMuted,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                                Spacer(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(8.dp)
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .drawBehind {
+                                            drawRect(color = trackColor)
+                                            val barW = size.width * barFrac * animProgress.value
+                                            if (barW > 0f) {
+                                                val corner = size.height / 2f
+                                                drawRoundRect(
+                                                    color = pnlColor,
+                                                    size = Size(barW, size.height),
+                                                    cornerRadius = CornerRadius(corner, corner)
+                                                )
+                                            }
+                                        }
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                val maxAbsDayPnl = remember(weekdayStats) {
+                    weekdayStats.maxOfOrNull { abs(it.netPnl) }?.coerceAtLeast(1.0) ?: 1.0
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    weekdayStats.forEach { stat ->
+                        val hasTrades = stat.tradeCount > 0
+                        val barFrac = if (hasTrades) (abs(stat.netPnl) / maxAbsDayPnl).toFloat().coerceIn(0.05f, 1f) else 0f
+                        val pnlColor = when {
+                            !hasTrades -> colors.textMuted
+                            stat.netPnl > 0.0 -> colors.profit
+                            stat.netPnl < 0.0 -> colors.loss
+                            else -> colors.gold
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = colors.surfaceElevated,
+                            border = BorderStroke(
+                                width = 0.5.dp,
+                                color = if (hasTrades) colors.border.copy(alpha = 0.35f) else colors.border.copy(alpha = 0.2f)
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("weekday_perf_row_${stat.shortLabel.lowercase(Locale.US)}")
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        modifier = Modifier.weight(1f),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = stat.shortLabel,
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                            color = if (hasTrades) colors.textPrimary else colors.textSecondary,
+                                            maxLines = 1
+                                        )
+                                        Text(
+                                            text = if (hasTrades) {
+                                                "(${stat.tradeCount})"
+                                            } else {
+                                                "No trades"
+                                            },
+                                            style = MonoTypography.Tiny,
+                                            color = colors.textMuted,
+                                            maxLines = 1
+                                        )
+                                    }
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        if (hasTrades) {
+                                            Text(
+                                                text = String.format(Locale.US, "%.0f%% WR", stat.winRate),
+                                                style = MonoTypography.Tiny,
+                                                color = colors.gold,
+                                                maxLines = 1
                                             )
                                         }
+                                        Text(
+                                            text = if (hasTrades) {
+                                                Formatters.formatUsd(stat.netPnl, showSign = true, masked = isPrivacyMode)
+                                            } else {
+                                                "—"
+                                            },
+                                            style = MonoTypography.Small.copy(fontWeight = FontWeight.Bold),
+                                            color = pnlColor,
+                                            maxLines = 1
+                                        )
                                     }
-                            )
+                                }
+                                Spacer(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(7.dp)
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .drawBehind {
+                                            drawRect(color = trackColor)
+                                            val barW = size.width * barFrac * animProgress.value
+                                            if (barW > 0f) {
+                                                val corner = size.height / 2f
+                                                drawRoundRect(
+                                                    color = pnlColor,
+                                                    size = Size(barW, size.height),
+                                                    cornerRadius = CornerRadius(corner, corner)
+                                                )
+                                            }
+                                        }
+                                )
+                            }
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SessionBreakdownModeToggle(
+    selectedMode: SessionBreakdownMode,
+    onSelect: (SessionBreakdownMode) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalTradingColors.current
+    Surface(
+        modifier = modifier.testTag("session_chart_mode_toggle"),
+        shape = RoundedCornerShape(10.dp),
+        color = colors.pillSurface,
+        border = BorderStroke(0.8.dp, colors.border)
+    ) {
+        Row(
+            modifier = Modifier.padding(2.5.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            BalanceChartModeSegment(
+                label = "Session",
+                selected = selectedMode == SessionBreakdownMode.SESSION,
+                activeBg = colors.gold,
+                activeContent = colors.onAccent,
+                onClick = { onSelect(SessionBreakdownMode.SESSION) },
+                modifier = Modifier.testTag("session_chart_mode_session")
+            )
+            BalanceChartModeSegment(
+                label = "Day",
+                selected = selectedMode == SessionBreakdownMode.DAY,
+                activeBg = colors.gold,
+                activeContent = colors.onAccent,
+                onClick = { onSelect(SessionBreakdownMode.DAY) },
+                modifier = Modifier.testTag("session_chart_mode_day")
+            )
         }
     }
 }
