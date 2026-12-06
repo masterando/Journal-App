@@ -84,8 +84,11 @@ import com.example.data.TradeSide
 import com.example.data.TradeStatus
 import com.example.ui.AiReviewUiState
 import com.example.ui.Formatters
+import com.example.ui.LocalAppLanguage
+import com.example.ui.isIndonesian
 import com.example.ui.theme.LocalTradingColors
 import com.example.ui.theme.MonoTypography
+import com.example.ui.tradeStatusLabel
 import kotlinx.coroutines.delay
 
 @Composable
@@ -96,6 +99,8 @@ fun PortfolioAiCoachFullScreenDialog(
     onDismiss: () -> Unit
 ) {
     val colors = LocalTradingColors.current
+    val lang = LocalAppLanguage.current
+    val id = isIndonesian(lang)
     val clipboardManager = LocalClipboardManager.current
     val hasClosedTrades = closedTradesCount > 0
 
@@ -134,7 +139,7 @@ fun PortfolioAiCoachFullScreenDialog(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Close AI Coach Review",
+                            contentDescription = if (id) "Tutup Ulasan AI Coach" else "Close AI Coach Review",
                             tint = colors.textPrimary
                         )
                     }
@@ -157,7 +162,7 @@ fun PortfolioAiCoachFullScreenDialog(
 
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "AI Coach Review",
+                            text = if (id) "Ulasan AI Coach" else "AI Coach Review",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = colors.textPrimary,
                             maxLines = 1,
@@ -204,7 +209,11 @@ fun PortfolioAiCoachFullScreenDialog(
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = if (copiedFeedback) Icons.Default.Check else Icons.Default.ContentCopy,
-                                    contentDescription = if (copiedFeedback) "Copied" else "Copy AI review",
+                                    contentDescription = if (copiedFeedback) {
+                                        if (id) "Disalin" else "Copied"
+                                    } else {
+                                        if (id) "Salin ulasan AI" else "Copy AI review"
+                                    },
                                     tint = if (copiedFeedback) colors.profit else colors.textSecondary,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -251,12 +260,12 @@ fun PortfolioAiCoachFullScreenDialog(
                                     }
                                 }
                                 Text(
-                                    text = "No Closed Trades Yet",
+                                    text = if (id) "Belum Ada Trade Selesai" else "No Closed Trades Yet",
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                     color = colors.textPrimary
                                 )
                                 Text(
-                                    text = "Close at least 1 trade to run AI analysis",
+                                    text = if (id) "Tutup minimal 1 trade untuk menjalankan analisis AI" else "Close at least 1 trade to run AI analysis",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = colors.textSecondary
                                 )
@@ -267,8 +276,8 @@ fun PortfolioAiCoachFullScreenDialog(
                             is AiReviewUiState.Idle,
                             is AiReviewUiState.Loading -> {
                                 AiShimmerLoadingCard(
-                                    title = "Menganalisis performa & psikologi trading...",
-                                    subtitle = "Mengaudit win rate, strategi, disiplin rule & catatan trade"
+                                    title = if (id) "Menganalisis performa & psikologi trading..." else "Analyzing trading performance & psychology...",
+                                    subtitle = if (id) "Mengaudit win rate, strategi, disiplin rule & catatan trade" else "Auditing win rate, strategies, rule discipline & trade notes"
                                 )
                             }
 
@@ -289,12 +298,12 @@ fun PortfolioAiCoachFullScreenDialog(
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Default.ErrorOutline,
-                                                contentDescription = "Error",
+                                                contentDescription = if (id) "Galat" else "Error",
                                                 tint = colors.loss,
                                                 modifier = Modifier.size(22.dp)
                                             )
                                             Text(
-                                                text = "Analysis Unavailable",
+                                                text = if (id) "Analisis Tidak Tersedia" else "Analysis Unavailable",
                                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                                 color = colors.textPrimary
                                             )
@@ -329,7 +338,11 @@ fun PortfolioAiCoachFullScreenDialog(
                                         )
 
                                         Text(
-                                            text = "Updated ${Formatters.formatDateTime(reviewState.generatedAtMillis)}",
+                                            text = if (id) {
+                                                "Diperbarui ${Formatters.formatDateTime(reviewState.generatedAtMillis)}"
+                                            } else {
+                                                "Updated ${Formatters.formatDateTime(reviewState.generatedAtMillis)}"
+                                            },
                                             style = MonoTypography.Tiny,
                                             color = colors.textMuted,
                                             maxLines = 1,
@@ -374,7 +387,11 @@ fun PortfolioAiCoachFullScreenDialog(
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = if (isError) "Retry Analysis" else "Regenerate Analysis",
+                                text = if (isError) {
+                                    if (id) "Ulangi Analisis" else "Retry Analysis"
+                                } else {
+                                    if (id) "Buat Ulang Analisis" else "Regenerate Analysis"
+                                },
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                 maxLines = 1
                             )
@@ -393,6 +410,8 @@ fun AiCoachPortfolioCard(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalTradingColors.current
+    val lang = LocalAppLanguage.current
+    val id = isIndonesian(lang)
     val clipboardManager = LocalClipboardManager.current
     val hasClosedTrades = closedTradesCount > 0
 
@@ -419,7 +438,7 @@ fun AiCoachPortfolioCard(
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "AI Coach Review",
+                    text = if (id) "Ulasan AI Coach" else "AI Coach Review",
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     color = colors.textPrimary,
                     maxLines = 1,
@@ -427,9 +446,17 @@ fun AiCoachPortfolioCard(
                 )
                 Text(
                     text = if (hasClosedTrades) {
-                        "Gemini 4 Hydrogen · Evaluates up to 25 recent closed trades"
+                        if (id) {
+                            "Gemini 4 Hydrogen · Mengevaluasi hingga 25 trade selesai terakhir"
+                        } else {
+                            "Gemini 4 Hydrogen · Evaluates up to 25 recent closed trades"
+                        }
                     } else {
-                        "Close at least 1 trade to unlock AI portfolio coaching"
+                        if (id) {
+                            "Tutup minimal 1 trade untuk membuka coaching portofolio AI"
+                        } else {
+                            "Close at least 1 trade to unlock AI portfolio coaching"
+                        }
                     },
                     style = MaterialTheme.typography.labelMedium,
                     color = colors.textSecondary,
@@ -461,7 +488,7 @@ fun AiCoachPortfolioCard(
                     Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = "Analyze with AI",
+                        text = if (id) "Analisis dengan AI" else "Analyze with AI",
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -471,8 +498,8 @@ fun AiCoachPortfolioCard(
 
             is AiReviewUiState.Loading -> {
                 AiShimmerLoadingCard(
-                    title = "Menganalisis performa & psikologi trading...",
-                    subtitle = "Mengaudit win rate, strategi, disiplin rule & catatan trade"
+                    title = if (id) "Menganalisis performa & psikologi trading..." else "Analyzing trading performance & psychology...",
+                    subtitle = if (id) "Mengaudit win rate, strategi, disiplin rule & catatan trade" else "Auditing win rate, strategies, rule discipline & trade notes"
                 )
             }
 
@@ -492,7 +519,7 @@ fun AiCoachPortfolioCard(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.ErrorOutline,
-                                contentDescription = "Error",
+                                contentDescription = if (id) "Galat" else "Error",
                                 tint = colors.loss,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -518,7 +545,7 @@ fun AiCoachPortfolioCard(
                         ) {
                             Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Retry Analysis", fontWeight = FontWeight.Bold, maxLines = 1)
+                            Text(if (id) "Ulangi Analisis" else "Retry Analysis", fontWeight = FontWeight.Bold, maxLines = 1)
                         }
                     }
                 }
@@ -569,14 +596,22 @@ fun AiCoachPortfolioCard(
                                     .testTag("recap_ai_toggle_expand_button")
                             ) {
                                 Text(
-                                    text = if (expandedReview) "Collapse" else "Show Full Review",
+                                    text = if (expandedReview) {
+                                        if (id) "Tutup" else "Collapse"
+                                    } else {
+                                        if (id) "Lihat Ulasan Lengkap" else "Show Full Review"
+                                    },
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                     color = colors.gold
                                 )
                                 Spacer(Modifier.width(4.dp))
                                 Icon(
                                     imageVector = if (expandedReview) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                    contentDescription = if (expandedReview) "Collapse review" else "Show full review",
+                                    contentDescription = if (expandedReview) {
+                                        if (id) "Ciutkan ulasan" else "Collapse review"
+                                    } else {
+                                        if (id) "Lihat ulasan lengkap" else "Show full review"
+                                    },
                                     tint = colors.gold,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -591,7 +626,11 @@ fun AiCoachPortfolioCard(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Updated ${Formatters.formatDateTime(reviewState.generatedAtMillis)}",
+                                text = if (id) {
+                                    "Diperbarui ${Formatters.formatDateTime(reviewState.generatedAtMillis)}"
+                                } else {
+                                    "Updated ${Formatters.formatDateTime(reviewState.generatedAtMillis)}"
+                                },
                                 style = MonoTypography.Tiny,
                                 color = colors.textMuted,
                                 maxLines = 1,
@@ -613,7 +652,11 @@ fun AiCoachPortfolioCard(
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = if (copiedFeedback) Icons.Default.Check else Icons.Default.ContentCopy,
-                                        contentDescription = if (copiedFeedback) "Copied" else "Copy AI review",
+                                        contentDescription = if (copiedFeedback) {
+                                            if (id) "Disalin" else "Copied"
+                                        } else {
+                                            if (id) "Salin ulasan AI" else "Copy AI review"
+                                        },
                                         tint = if (copiedFeedback) colors.profit else colors.textSecondary,
                                         modifier = Modifier.size(18.dp)
                                     )
@@ -633,7 +676,7 @@ fun AiCoachPortfolioCard(
                                 Icon(Icons.Default.Refresh, contentDescription = null, tint = colors.gold, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text(
-                                    text = "Regenerate",
+                                    text = if (id) "Buat Ulang" else "Regenerate",
                                     color = colors.gold,
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                                     maxLines = 1
@@ -655,6 +698,8 @@ fun SingleTradeAiReviewDialog(
     onDismiss: () -> Unit
 ) {
     val colors = LocalTradingColors.current
+    val lang = LocalAppLanguage.current
+    val id = isIndonesian(lang)
     val clipboardManager = LocalClipboardManager.current
     val side = TradeSide.fromString(trade.side)
     val status = TradeStatus.fromString(trade.status)
@@ -712,22 +757,22 @@ fun SingleTradeAiReviewDialog(
                     ) {
                         Icon(
                             imageVector = Icons.Default.AutoAwesome,
-                            contentDescription = "AI Trade Review",
+                            contentDescription = if (id) "Ulasan Trade AI" else "AI Trade Review",
                             tint = colors.gold,
                             modifier = Modifier.size(22.dp)
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "AI Trade Review · ${trade.pair}",
+                                text = if (id) "Ulasan Trade AI · ${trade.pair}" else "AI Trade Review · ${trade.pair}",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 color = colors.textPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             val pnlSummary = if (status == TradeStatus.RUN) {
-                                "${side.label} · OPEN · ${trade.strategy}"
+                                "${side.label} · ${if (id) "TERBUKA" else "OPEN"} · ${trade.strategy}"
                             } else {
-                                "${side.label} · ${status.label} · ${Formatters.formatUsd(trade.pnlDollar, true)} (${Formatters.formatR(trade.pnlRMultiple)})"
+                                "${side.label} · ${tradeStatusLabel(lang, status)} · ${Formatters.formatUsd(trade.pnlDollar, true)} (${Formatters.formatR(trade.pnlRMultiple)})"
                             }
                             Text(
                                 text = pnlSummary,
@@ -738,7 +783,7 @@ fun SingleTradeAiReviewDialog(
                             )
                         }
                         IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
-                            Icon(Icons.Default.Close, contentDescription = "Close", tint = colors.textSecondary)
+                            Icon(Icons.Default.Close, contentDescription = if (id) "Tutup" else "Close", tint = colors.textSecondary)
                         }
                     }
 
@@ -757,9 +802,9 @@ fun SingleTradeAiReviewDialog(
                             is AiReviewUiState.Idle,
                             is AiReviewUiState.Loading -> {
                                 AiShimmerLoadingCard(
-                                    title = "Mengaudit setup, risk/reward & psikologi trade...",
+                                    title = if (id) "Mengaudit setup, risk/reward & psikologi trade..." else "Auditing setup, risk/reward & trade psychology...",
                                     subtitle = if (!trade.screenshotPath.isNullOrBlank()) {
-                                        "Termasuk evaluasi screenshot chart yang terlampir"
+                                        if (id) "Termasuk evaluasi screenshot chart yang terlampir" else "Includes evaluation of attached chart screenshot"
                                     } else {
                                         null
                                     },
@@ -780,7 +825,7 @@ fun SingleTradeAiReviewDialog(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.ErrorOutline,
-                                            contentDescription = "Error",
+                                            contentDescription = if (id) "Galat" else "Error",
                                             tint = colors.loss,
                                             modifier = Modifier.size(20.dp)
                                         )
@@ -811,7 +856,7 @@ fun SingleTradeAiReviewDialog(
                                             modifier = Modifier.size(15.dp)
                                         )
                                         Text(
-                                            text = "Chart screenshot dianalisis oleh Gemini Vision",
+                                            text = if (id) "Screenshot chart dianalisis oleh Gemini Vision" else "Chart screenshot analyzed by Gemini Vision",
                                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                             color = colors.gold,
                                             maxLines = 1,
@@ -834,7 +879,11 @@ fun SingleTradeAiReviewDialog(
                                 }
 
                                 Text(
-                                    text = "Generated ${Formatters.formatDateTime(reviewState.generatedAtMillis)} · ${reviewState.modelDisplayLabel}",
+                                    text = if (id) {
+                                        "Dibuat ${Formatters.formatDateTime(reviewState.generatedAtMillis)} · ${reviewState.modelDisplayLabel}"
+                                    } else {
+                                        "Generated ${Formatters.formatDateTime(reviewState.generatedAtMillis)} · ${reviewState.modelDisplayLabel}"
+                                    },
                                     style = MonoTypography.Tiny,
                                     color = colors.textMuted
                                 )
@@ -861,7 +910,7 @@ fun SingleTradeAiReviewDialog(
                             shape = RoundedCornerShape(10.dp),
                             border = BorderStroke(1.dp, colors.border.copy(alpha = 0.65f))
                         ) {
-                            Text("Close", color = colors.textPrimary, maxLines = 1)
+                            Text(if (id) "Tutup" else "Close", color = colors.textPrimary, maxLines = 1)
                         }
                         if (reviewState is AiReviewUiState.Success) {
                             var copiedSingle by remember(reviewState.generatedAtMillis) { mutableStateOf(false) }
@@ -885,7 +934,11 @@ fun SingleTradeAiReviewDialog(
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = if (copiedSingle) Icons.Default.Check else Icons.Default.ContentCopy,
-                                        contentDescription = if (copiedSingle) "Copied" else "Copy AI review",
+                                        contentDescription = if (copiedSingle) {
+                                            if (id) "Disalin" else "Copied"
+                                        } else {
+                                            if (id) "Salin ulasan AI" else "Copy AI review"
+                                        },
                                         tint = if (copiedSingle) colors.profit else colors.textSecondary,
                                         modifier = Modifier.size(18.dp)
                                     )
@@ -908,7 +961,11 @@ fun SingleTradeAiReviewDialog(
                                 Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text(
-                                    text = if (reviewState is AiReviewUiState.Error) "Retry" else "Regenerate",
+                                    text = if (reviewState is AiReviewUiState.Error) {
+                                        if (id) "Coba Lagi" else "Retry"
+                                    } else {
+                                        if (id) "Buat Ulang" else "Regenerate"
+                                    },
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1
                                 )

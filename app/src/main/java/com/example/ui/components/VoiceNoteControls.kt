@@ -57,6 +57,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.domain.VoiceTranscriptionState
+import com.example.ui.LocalAppLanguage
+import com.example.ui.isIndonesian
+import com.example.ui.str
 import com.example.ui.theme.LocalTradingColors
 
 @Composable
@@ -69,6 +72,8 @@ fun VoiceNoteRecorderSection(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalTradingColors.current
+    val lang = LocalAppLanguage.current
+    val id = isIndonesian(lang)
     val haptics = LocalHapticFeedback.current
     val isListening = voiceState is VoiceTranscriptionState.Listening
     val isProcessing = voiceState is VoiceTranscriptionState.Processing
@@ -107,7 +112,7 @@ fun VoiceNoteRecorderSection(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Reason / Confluence",
+                text = if (id) "Alasan / Konfluensi" else "Reason / Confluence",
                 style = MaterialTheme.typography.labelMedium,
                 color = colors.textSecondary,
                 modifier = Modifier.weight(1f)
@@ -145,7 +150,7 @@ fun VoiceNoteRecorderSection(
                             PulsingRecordDot()
                             Icon(
                                 imageVector = Icons.Default.Stop,
-                                contentDescription = stringResource(R.string.cd_stop_voice_note),
+                                contentDescription = if (id) "Hentikan rekaman catatan suara" else "Stop recording voice note",
                                 tint = buttonFg,
                                 modifier = Modifier.size(16.dp)
                             )
@@ -153,7 +158,7 @@ fun VoiceNoteRecorderSection(
                         else -> {
                             Icon(
                                 imageVector = Icons.Default.Mic,
-                                contentDescription = stringResource(R.string.cd_record_voice_note),
+                                contentDescription = if (id) "Rekam catatan suara untuk setup trade" else "Record voice note for trade setup",
                                 tint = buttonFg,
                                 modifier = Modifier.size(16.dp)
                             )
@@ -161,9 +166,9 @@ fun VoiceNoteRecorderSection(
                     }
                     Text(
                         text = when {
-                            isProcessing -> "Transcribing"
-                            isListening -> stringResource(R.string.voice_note_stop)
-                            else -> stringResource(R.string.voice_note_record)
+                            isProcessing -> if (id) "Mentranskrip" else "Transcribing"
+                            isListening -> if (id) "Berhenti" else "Stop"
+                            else -> if (id) "Catatan Suara" else "Voice Note"
                         },
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                         color = buttonFg,
@@ -210,11 +215,11 @@ fun VoiceNoteRecorderSection(
                     val statusText = when (voiceState) {
                         is VoiceTranscriptionState.Listening -> {
                             voiceState.partialTranscript.ifBlank {
-                                stringResource(R.string.voice_note_listening)
+                                if (id) "Mendengarkan… ucapkan alasan setup Anda" else "Listening… speak your setup thesis"
                             }
                         }
                         is VoiceTranscriptionState.Processing -> {
-                            stringResource(R.string.voice_note_transcribing)
+                            if (id) "Mentranskrip catatan suara…" else "Transcribing voice note…"
                         }
                         else -> ""
                     }
@@ -239,7 +244,7 @@ fun VoiceNoteRecorderSection(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
-                            contentDescription = stringResource(R.string.cd_cancel_voice_note),
+                            contentDescription = if (id) "Batalkan rekaman suara" else "Cancel voice note recording",
                             tint = colors.textMuted,
                             modifier = Modifier.size(18.dp)
                         )
@@ -250,7 +255,7 @@ fun VoiceNoteRecorderSection(
 
         // Permission denied or speech recognition error banner
         val errorMessage = when {
-            permissionDenied -> stringResource(R.string.voice_note_permission_denied)
+            permissionDenied -> if (id) "Izin mikrofon diperlukan untuk merekam catatan suara." else "Microphone permission is needed to record voice notes."
             voiceState is VoiceTranscriptionState.Error -> voiceState.message
             else -> null
         }
@@ -293,7 +298,7 @@ fun VoiceNoteRecorderSection(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
-                            contentDescription = stringResource(R.string.cd_close),
+                            contentDescription = str("close"),
                             tint = colors.loss,
                             modifier = Modifier.size(16.dp)
                         )

@@ -12,11 +12,16 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.round
 
 val LocalPrivacyMode = compositionLocalOf { false }
 
 object Formatters {
+    const val DEFAULT_IDR_RATE = 16_000.0
+
     var displayCurrency: String by mutableStateOf("USD")
+    var idrRate: Double by mutableStateOf(DEFAULT_IDR_RATE)
     var isPrivacyMode: Boolean by mutableStateOf(false)
     var sessionTimezone: String by mutableStateOf("LOCAL")
 
@@ -79,8 +84,10 @@ object Formatters {
                 "$sign$absStr USDT"
             }
             "IDR" -> {
-                val absStr = idrFmt.get()!!.format(abs(value))
-                "${sign}Rp$absStr"
+                val convertedAbs = round(abs(value) * idrRate)
+                val effectiveSign = if (convertedAbs == 0.0) "" else sign
+                val absStr = idrFmt.get()!!.format(convertedAbs)
+                "${effectiveSign}Rp $absStr"
             }
             else -> {
                 val absStr = currencyFmt.get()!!.format(abs(value))
@@ -95,8 +102,19 @@ object Formatters {
     ): String {
         if (masked) return "••••"
         val currency = displayCurrency
-        val absVal = abs(value)
         val sign = if (value < 0) "-" else ""
+        if (currency == "IDR") {
+            val scaledAbs = abs(value) * idrRate
+            val effectiveSign = if (round(scaledAbs) == 0.0) "" else sign
+            val magnitude = when {
+                scaledAbs >= 1_000_000.0 -> String.format(Locale.US, "%.1fM", scaledAbs / 1_000_000.0)
+                scaledAbs >= 10_000.0 -> String.format(Locale.US, "%.0fK", scaledAbs / 1_000.0)
+                scaledAbs >= 1_000.0 -> String.format(Locale.US, "%.1fK", scaledAbs / 1_000.0)
+                else -> String.format(Locale.US, "%.0f", scaledAbs)
+            }
+            return "${effectiveSign}Rp$magnitude"
+        }
+        val absVal = abs(value)
         val magnitude = when {
             absVal >= 1_000_000 -> String.format(Locale.US, "%.1fM", absVal / 1_000_000.0)
             absVal >= 10_000 -> String.format(Locale.US, "%.1fk", absVal / 1_000.0)
@@ -105,8 +123,68 @@ object Formatters {
         }
         return when (currency) {
             "USDT" -> "$sign$magnitude USDT"
-            "IDR" -> "${sign}Rp$magnitude"
             else -> "$sign$$magnitude"
+        }
+    }
+
+    fun formatCompactKpiMoney(
+        usdAmount: Double,
+        displayCurrency: String = this.displayCurrency,
+        signed: Boolean = false,
+        masked: Boolean = isPrivacyMode
+    ): String {
+        if (masked) {
+            return when {
+                usdAmount < 0.0 -> "-••••"
+                signed && usdAmount > 0.0 -> "+••••"
+                else -> "••••••"
+            }
+        }
+        val sign = when {
+            usdAmount < 0.0 -> "-"
+            usdAmount > 0.0 && signed -> "+"
+            else -> ""
+        }
+        if (displayCurrency == "IDR") {
+            val idrAbs = abs(usdAmount * idrRate)
+            return when {
+                idrAbs >= 1_000_000_000.0 -> {
+                    val v = floor((idrAbs / 1_000_000_000.0) * 10.0) / 10.0
+                    val vComma = String.format(Locale.US, "%.1f", v).replace('.', ',')
+                    "${sign}Rp $vComma B"
+                }
+                idrAbs >= 1_000_000.0 -> {
+                    val v = floor((idrAbs / 1_000_000.0) * 10.0) / 10.0
+                    val vComma = String.format(Locale.US, "%.1f", v).replace('.', ',')
+                    "${sign}Rp $vComma M"
+                }
+                idrAbs >= 1_000.0 -> {
+                    val v = floor((idrAbs / 1_000.0) * 10.0) / 10.0
+                    val vComma = String.format(Locale.US, "%.1f", v).replace('.', ',')
+                    "${sign}Rp $vComma K"
+                }
+                else -> {
+                    val intVal = idrAbs.toInt()
+                    val effectiveSign = if (intVal == 0) "" else sign
+                    "${effectiveSign}Rp $intVal"
+                }
+            }
+        }
+
+        val absVal = abs(usdAmount)
+        return when {
+            absVal >= 1_000_000.0 -> {
+                val mag = String.format(Locale.US, "%.1fM", absVal / 1_000_000.0)
+                if (displayCurrency == "USDT") "$sign$mag USDT" else "$sign$$mag"
+            }
+            absVal >= 100_000.0 -> {
+                val mag = String.format(Locale.US, "%.1fk", absVal / 1_000.0)
+                if (displayCurrency == "USDT") "$sign$mag USDT" else "$sign$$mag"
+            }
+            else -> {
+                val absStr = currencyFmt.get()!!.format(absVal)
+                if (displayCurrency == "USDT") "$sign$absStr USDT" else "$sign$$absStr"
+            }
         }
     }
 

@@ -110,8 +110,16 @@ import com.example.domain.RiskGuardrailsState
 import com.example.domain.VoiceNoteTranscriber
 import com.example.domain.VoiceTranscriptionState
 import com.example.ui.Formatters
+import com.example.ui.LocalAppLanguage
+import com.example.ui.disciplineCategoryLabel
+import com.example.ui.formatAccountDisplayName
+import com.example.ui.isIndonesian
+import com.example.ui.marketTypeLabel
+import com.example.ui.ruleCheckLabel
+import com.example.ui.str
 import com.example.ui.theme.LocalTradingColors
 import com.example.ui.theme.MonoTypography
+import com.example.ui.tradeStatusLabel
 import java.io.File
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -137,6 +145,8 @@ fun TradeFormDialog(
     onDismiss: () -> Unit
 ) {
     val colors = LocalTradingColors.current
+    val lang = LocalAppLanguage.current
+    val id = isIndonesian(lang)
     val context = LocalContext.current
     val isFuture = marketType == MarketType.FUTURE
     val isEditing = existingTrade != null
@@ -385,12 +395,20 @@ fun TradeFormDialog(
 
             if (liveCooldownRemaining > 0L) {
                 violations.add(
-                    "Cool-down active: ${AnalyticsEngine.formatCountdown(liveCooldownRemaining)} remaining after ${guardrails.consecutiveLosses} consecutive losses."
+                    if (id) {
+                        "Cool-down aktif: ${AnalyticsEngine.formatCountdown(liveCooldownRemaining)} tersisa setelah ${guardrails.consecutiveLosses} rugi beruntun."
+                    } else {
+                        "Cool-down active: ${AnalyticsEngine.formatCountdown(liveCooldownRemaining)} remaining after ${guardrails.consecutiveLosses} consecutive losses."
+                    }
                 )
             }
             if (ruleCheck != RuleCheckStatus.FULL) {
                 violations.add(
-                    "Pre-trade checklist status is ${ruleCheck.label} (must be ${RuleCheckStatus.FULL.label})."
+                    if (id) {
+                        "Status checklist pra-trade adalah ${ruleCheckLabel(lang, ruleCheck)} (harus ${ruleCheckLabel(lang, RuleCheckStatus.FULL)})."
+                    } else {
+                        "Pre-trade checklist status is ${ruleCheck.label} (must be ${RuleCheckStatus.FULL.label})."
+                    }
                 )
             }
             violations.addAll(guardrails.alerts)
@@ -443,7 +461,11 @@ fun TradeFormDialog(
     } else {
         listOf(TradeStatus.RUN, TradeStatus.TP, TradeStatus.SL, TradeStatus.CLOSE)
     }
-    val tabTitles = listOf("Setup & Risk", "Plan & Chart", "Outcome")
+    val tabTitles = if (id) {
+        listOf("Setup & Risiko", "Rencana & Chart", "Hasil")
+    } else {
+        listOf("Setup & Risk", "Plan & Chart", "Outcome")
+    }
 
     ClearFocusOnKeyboardDismiss()
     val focusManager = LocalFocusManager.current
@@ -484,7 +506,7 @@ fun TradeFormDialog(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
-                            contentDescription = stringResource(R.string.cd_close),
+                            contentDescription = str("close"),
                             tint = colors.textPrimary,
                             modifier = Modifier.size(20.dp)
                         )
@@ -496,7 +518,11 @@ fun TradeFormDialog(
                     ) {
                         val displayNum = existingTrade?.tradeNumber ?: nextTradeNumber
                         Text(
-                            text = if (isEditing) "Edit ${marketType.label}" else "Log ${marketType.label}",
+                            text = if (isEditing) {
+                                if (id) "Ubah ${marketTypeLabel(lang, marketType)}" else "Edit ${marketTypeLabel(lang, marketType)}"
+                            } else {
+                                if (id) "Catat ${marketTypeLabel(lang, marketType)}" else "Log ${marketTypeLabel(lang, marketType)}"
+                            },
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = colors.textPrimary,
                             maxLines = 1,
@@ -530,7 +556,7 @@ fun TradeFormDialog(
                     ) {
                         Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(5.dp))
-                        Text("Save", fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text(str("save"), fontWeight = FontWeight.Bold, maxLines = 1)
                     }
                 }
             }
@@ -579,7 +605,7 @@ fun TradeFormDialog(
                             // TAB 1: SETUP & RISK
                             TradingCard(contentPadding = PaddingValues(14.dp)) {
                                 Text(
-                                    text = "Position Setup",
+                                    text = if (id) "Setup Posisi" else "Position Setup",
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                     color = colors.textPrimary
                                 )
@@ -604,7 +630,7 @@ fun TradeFormDialog(
                                         },
                                         placeholder = if (isFuture) "BTCUSDT.P" else "ETH",
                                         isError = pairError,
-                                        errorText = "Enter trading pair",
+                                        errorText = if (id) "Masukkan pair trading" else "Enter trading pair",
                                         keyboardOptions = KeyboardOptions(
                                             capitalization = KeyboardCapitalization.Characters,
                                             imeAction = ImeAction.Done
@@ -621,8 +647,8 @@ fun TradeFormDialog(
                                     Box(modifier = Modifier.weight(1f)) {
                                         val currentAccName = accounts.firstOrNull { it.id == selectedAccountId }?.name ?: "Main Account"
                                         BentoSelectorField(
-                                            label = "Account",
-                                            value = currentAccName,
+                                            label = if (id) "Akun" else "Account",
+                                            value = formatAccountDisplayName(lang, currentAccName),
                                             trailingIcon = Icons.Default.ArrowDropDown,
                                             highlighted = accountDropdownExpanded,
                                             onClick = {
@@ -639,7 +665,7 @@ fun TradeFormDialog(
                                         ) {
                                             accounts.forEach { acc ->
                                                 CompactDropdownItem(
-                                                    label = "${acc.name} (${Formatters.formatCompactUsd(balanceForAccount(acc.id))})",
+                                                    label = "${formatAccountDisplayName(lang, acc.name)} (${Formatters.formatCompactUsd(balanceForAccount(acc.id))})",
                                                     selected = selectedAccountId == acc.id,
                                                     onClick = {
                                                         selectedAccountId = acc.id
@@ -652,7 +678,7 @@ fun TradeFormDialog(
                                             }
                                             HorizontalDivider(color = colors.border, thickness = 0.6.dp)
                                             CompactDropdownItem(
-                                                label = "+ Add New Account",
+                                                label = if (id) "+ Tambah Akun Baru" else "+ Add New Account",
                                                 selected = false,
                                                 accentColor = colors.gold,
                                                 onClick = {
@@ -674,7 +700,7 @@ fun TradeFormDialog(
                                 ) {
                                     Box(modifier = Modifier.weight(1f)) {
                                         BentoSelectorField(
-                                            label = "Strategy",
+                                            label = str("strategy"),
                                             value = strategyText,
                                             trailingIcon = Icons.Default.ArrowDropDown,
                                             highlighted = strategyDropdownExpanded,
@@ -702,7 +728,7 @@ fun TradeFormDialog(
                                             }
                                             HorizontalDivider(color = colors.border, thickness = 0.6.dp)
                                             CompactDropdownItem(
-                                                label = "+ Custom Strategy",
+                                                label = if (id) "+ Strategi Kustom" else "+ Custom Strategy",
                                                 selected = false,
                                                 accentColor = colors.gold,
                                                 onClick = {
@@ -714,7 +740,7 @@ fun TradeFormDialog(
                                     }
 
                                     BentoSelectorField(
-                                        label = "Open Date & Time",
+                                        label = if (id) "Tanggal & Jam Buka" else "Open Date & Time",
                                         value = Formatters.formatDateTime(openTimeMillis),
                                         trailingIcon = Icons.Default.CalendarMonth,
                                         onClick = {
@@ -756,7 +782,7 @@ fun TradeFormDialog(
                             // TAB 2: PLAN & CHART
                             TradingCard(contentPadding = PaddingValues(14.dp)) {
                                 Text(
-                                    text = "Pre-Trade Plan & Discipline",
+                                    text = if (id) "Rencana Pra-Trade & Disiplin" else "Pre-Trade Plan & Discipline",
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                     color = colors.gold
                                 )
@@ -766,11 +792,11 @@ fun TradeFormDialog(
                                 var ruleCheckAnchorWidthPx by remember { mutableIntStateOf(0) }
                                 Box(modifier = Modifier.fillMaxWidth()) {
                                     OutlinedTextField(
-                                        value = ruleCheck.label,
+                                        value = ruleCheckLabel(lang, ruleCheck),
                                         onValueChange = {},
                                         readOnly = true,
                                         singleLine = true,
-                                        label = { Text("Rule Check Status", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                        label = { Text(if (id) "Status Cek Aturan" else "Rule Check Status", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                         trailingIcon = { Icon(Icons.Default.ArrowDropDown, contentDescription = null) },
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -793,7 +819,7 @@ fun TradeFormDialog(
                                     ) {
                                         RuleCheckStatus.entries.forEach { option ->
                                             CompactDropdownItem(
-                                                label = option.label,
+                                                label = ruleCheckLabel(lang, option),
                                                 selected = ruleCheck == option,
                                                 onClick = {
                                                     ruleCheck = option
@@ -807,7 +833,7 @@ fun TradeFormDialog(
 
                                 Spacer(Modifier.height(12.dp))
 
-                                Text("Emotion Before", style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
+                                Text(str("emotion_before"), style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
                                 Spacer(Modifier.height(6.dp))
                                 FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -815,7 +841,7 @@ fun TradeFormDialog(
                                 ) {
                                     EmotionBeforePresets.forEach { preset ->
                                         FilterPill(
-                                            label = preset,
+                                            label = disciplineCategoryLabel(lang, preset),
                                             selected = emotionBefore.equals(preset, ignoreCase = true),
                                             onClick = { emotionBefore = preset },
                                             compact = true
@@ -826,7 +852,7 @@ fun TradeFormDialog(
                                 OutlinedTextField(
                                     value = emotionBefore,
                                     onValueChange = { emotionBefore = it },
-                                    label = { Text("Or custom pre-trade emotion") },
+                                    label = { Text(if (id) "Atau emosi pra-trade kustom" else "Or custom pre-trade emotion") },
                                     singleLine = true,
                                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                                     keyboardActions = KeyboardActions(onDone = { clearInputFocus() }),
@@ -865,7 +891,12 @@ fun TradeFormDialog(
                                 OutlinedTextField(
                                     value = reasonBefore,
                                     onValueChange = { reasonBefore = it },
-                                    placeholder = { Text("BTC correlation, HTF POI, Fib level, funding check...") },
+                                    placeholder = {
+                                        Text(
+                                            if (id) "Korelasi BTC, POI HTF, level Fib, cek funding..."
+                                            else "BTC correlation, HTF POI, Fib level, funding check..."
+                                        )
+                                    },
                                     minLines = 3,
                                     maxLines = 5,
                                     modifier = Modifier
@@ -897,7 +928,7 @@ fun TradeFormDialog(
 
                             TradingCard(contentPadding = PaddingValues(14.dp)) {
                                 Text(
-                                    text = "Chart & Evidence",
+                                    text = if (id) "Chart & Bukti" else "Chart & Evidence",
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                     color = colors.gold
                                 )
@@ -906,7 +937,7 @@ fun TradeFormDialog(
                                 OutlinedTextField(
                                     value = chartLink,
                                     onValueChange = { chartLink = it },
-                                    label = { Text("Chart Link (TradingView URL)") },
+                                    label = { Text(if (id) "Tautan Chart (URL TradingView)" else "Chart Link (TradingView URL)") },
                                     placeholder = { Text("https://www.tradingview.com/x/...") },
                                     leadingIcon = { Icon(Icons.Default.Link, contentDescription = null) },
                                     singleLine = true,
@@ -916,7 +947,7 @@ fun TradeFormDialog(
                                 )
 
                                 Spacer(Modifier.height(12.dp))
-                                Text("Before Chart (Entry / Plan)", style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
+                                Text(if (id) "Chart Sebelum (Entry / Rencana)" else "Before Chart (Entry / Plan)", style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
                                 Spacer(Modifier.height(8.dp))
 
                                 if (!screenshotPath.isNullOrBlank() && File(screenshotPath!!).exists()) {
@@ -928,7 +959,7 @@ fun TradeFormDialog(
                                     ) {
                                         AsyncImage(
                                             model = File(screenshotPath!!),
-                                            contentDescription = "Selected before chart screenshot",
+                                            contentDescription = if (id) "Screenshot chart sebelum terpilih" else "Selected before chart screenshot",
                                             contentScale = ContentScale.Crop,
                                             modifier = Modifier.fillMaxSize()
                                         )
@@ -941,7 +972,7 @@ fun TradeFormDialog(
                                                 .clip(CircleShape)
                                                 .background(colors.background.copy(alpha = 0.85f))
                                         ) {
-                                            Icon(Icons.Default.Delete, contentDescription = "Remove before screenshot", tint = colors.loss, modifier = Modifier.size(20.dp))
+                                            Icon(Icons.Default.Delete, contentDescription = if (id) "Hapus screenshot sebelum" else "Remove before screenshot", tint = colors.loss, modifier = Modifier.size(20.dp))
                                         }
                                     }
                                     Spacer(Modifier.height(10.dp))
@@ -963,7 +994,11 @@ fun TradeFormDialog(
                                     Icon(Icons.Default.Image, contentDescription = null, tint = colors.gold, modifier = Modifier.size(20.dp))
                                     Spacer(Modifier.width(8.dp))
                                     Text(
-                                        text = if (screenshotPath == null) "Upload Before Chart" else "Replace Before Chart",
+                                        text = if (screenshotPath == null) {
+                                            if (id) "Unggah Chart Sebelum" else "Upload Before Chart"
+                                        } else {
+                                            if (id) "Ganti Chart Sebelum" else "Replace Before Chart"
+                                        },
                                         color = colors.textPrimary,
                                         textAlign = TextAlign.Center,
                                         maxLines = 2
@@ -976,13 +1011,13 @@ fun TradeFormDialog(
                             // TAB 3: OUTCOME
                             TradingCard(contentPadding = PaddingValues(14.dp)) {
                                 Text(
-                                    text = "Execution & Outcome",
+                                    text = if (id) "Eksekusi & Hasil" else "Execution & Outcome",
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                     color = colors.gold
                                 )
                                 Spacer(Modifier.height(10.dp))
 
-                                Text("Trade Status", style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
+                                Text(if (id) "Status Trade" else "Trade Status", style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
                                 Spacer(Modifier.height(6.dp))
                                 Row(
                                     modifier = Modifier
@@ -992,7 +1027,7 @@ fun TradeFormDialog(
                                 ) {
                                     statusOptions.forEach { opt ->
                                         FilterPill(
-                                            label = opt.label,
+                                            label = tradeStatusLabel(lang, opt),
                                             selected = status == opt,
                                             onClick = {
                                                 status = opt
@@ -1040,9 +1075,17 @@ fun TradeFormDialog(
                                         )
                                         Spacer(Modifier.width(6.dp))
                                         val label = if (status == TradeStatus.TP) {
-                                            "Auto-Fill TP (${Formatters.formatUsd(calcResult.projectedTpProfitDollar, true)} · +${String.format(Locale.US, "%.2f", calcResult.riskRewardRatio)}R)"
+                                            if (id) {
+                                                "Isi Otomatis TP (${Formatters.formatUsd(calcResult.projectedTpProfitDollar, true)} · +${String.format(Locale.US, "%.2f", calcResult.riskRewardRatio)}R)"
+                                            } else {
+                                                "Auto-Fill TP (${Formatters.formatUsd(calcResult.projectedTpProfitDollar, true)} · +${String.format(Locale.US, "%.2f", calcResult.riskRewardRatio)}R)"
+                                            }
                                         } else {
-                                            "Auto-Fill SL (${Formatters.formatUsd(calcResult.projectedSlLossDollar)} · -1.00R)"
+                                            if (id) {
+                                                "Isi Otomatis SL (${Formatters.formatUsd(calcResult.projectedSlLossDollar)} · -1.00R)"
+                                            } else {
+                                                "Auto-Fill SL (${Formatters.formatUsd(calcResult.projectedSlLossDollar)} · -1.00R)"
+                                            }
                                         }
                                         Text(
                                             text = label,
@@ -1055,8 +1098,8 @@ fun TradeFormDialog(
 
                                 Spacer(Modifier.height(10.dp))
                                 DateFieldTile(
-                                    label = "Close Date & Time",
-                                    value = closeTimeMillis?.let { Formatters.formatDateTime(it) } ?: "Still Open",
+                                    label = if (id) "Tanggal & Jam Tutup" else "Close Date & Time",
+                                    value = closeTimeMillis?.let { Formatters.formatDateTime(it) } ?: if (id) "Masih Terbuka" else "Still Open",
                                     onClick = { showCloseDatePicker = true },
                                     onClear = if (closeTimeMillis != null) ({ closeTimeMillis = null }) else null,
                                     modifier = Modifier.fillMaxWidth()
@@ -1073,7 +1116,7 @@ fun TradeFormDialog(
                                             exitPriceText = it
                                             syncPnlFromExit(it, feeDollarText, fundingDollarText)
                                         },
-                                        label = { Text("Exit Price", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                        label = { Text(if (id) "Harga Exit" else "Exit Price", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                         placeholder = { Text("0.00") },
                                         singleLine = true,
                                         keyboardOptions = KeyboardOptions(
@@ -1092,7 +1135,7 @@ fun TradeFormDialog(
                                             feeDollarText = it
                                             syncPnlFromExit(exitPriceText, it, fundingDollarText)
                                         },
-                                        label = { Text("Trading Fee ($)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                        label = { Text(if (id) "Biaya Trade ($)" else "Trading Fee ($)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                         placeholder = { Text("0.00") },
                                         singleLine = true,
                                         keyboardOptions = KeyboardOptions(
@@ -1137,7 +1180,7 @@ fun TradeFormDialog(
                                             pnlDollarText = it
                                             syncMetricsFromManualNetPnl(it)
                                         },
-                                        label = { Text("Net PnL ($)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                        label = { Text(if (id) "PnL Bersih ($)" else "Net PnL ($)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                         placeholder = { Text("0.00") },
                                         singleLine = true,
                                         keyboardOptions = KeyboardOptions(
@@ -1194,13 +1237,13 @@ fun TradeFormDialog(
 
                             TradingCard(contentPadding = PaddingValues(14.dp)) {
                                 Text(
-                                    text = "Post-Trade Review",
+                                    text = if (id) "Ulasan Pasca-Trade" else "Post-Trade Review",
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                     color = colors.gold
                                 )
                                 Spacer(Modifier.height(10.dp))
 
-                                Text("Emotion After", style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
+                                Text(if (id) "Emosi Sesudah" else "Emotion After", style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
                                 Spacer(Modifier.height(6.dp))
                                 FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1208,7 +1251,7 @@ fun TradeFormDialog(
                                 ) {
                                     EmotionAfterPresets.forEach { preset ->
                                         FilterPill(
-                                            label = preset,
+                                            label = disciplineCategoryLabel(lang, preset),
                                             selected = emotionAfter.equals(preset, ignoreCase = true),
                                             onClick = { emotionAfter = preset },
                                             compact = true
@@ -1219,7 +1262,7 @@ fun TradeFormDialog(
                                 OutlinedTextField(
                                     value = emotionAfter,
                                     onValueChange = { emotionAfter = it },
-                                    label = { Text("Or custom post-trade emotion") },
+                                    label = { Text(if (id) "Atau emosi pasca-trade kustom" else "Or custom post-trade emotion") },
                                     singleLine = true,
                                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                                     keyboardActions = KeyboardActions(onDone = { clearInputFocus() }),
@@ -1232,7 +1275,7 @@ fun TradeFormDialog(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text("Execution Grade", style = MaterialTheme.typography.labelLarge, color = colors.textPrimary)
+                                    Text(if (id) "Nilai Eksekusi" else "Execution Grade", style = MaterialTheme.typography.labelLarge, color = colors.textPrimary)
                                     Box(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(8.dp))
@@ -1261,15 +1304,15 @@ fun TradeFormDialog(
                                 OutlinedTextField(
                                     value = lessonLearned,
                                     onValueChange = { lessonLearned = it },
-                                    label = { Text("Lesson Learned (1 sentence)") },
-                                    placeholder = { Text("What to repeat or fix next time...") },
+                                    label = { Text(if (id) "Pelajaran (1 kalimat)" else "Lesson Learned (1 sentence)") },
+                                    placeholder = { Text(if (id) "Apa yang perlu diulang atau diperbaiki..." else "What to repeat or fix next time...") },
                                     singleLine = false,
                                     maxLines = 3,
                                     modifier = Modifier.fillMaxWidth()
                                 )
 
                                 Spacer(Modifier.height(14.dp))
-                                Text("After Chart (Exit / Result)", style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
+                                Text(if (id) "Chart Sesudah (Exit / Hasil)" else "After Chart (Exit / Result)", style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
                                 Spacer(Modifier.height(8.dp))
 
                                 if (!afterScreenshotPath.isNullOrBlank() && File(afterScreenshotPath!!).exists()) {
@@ -1281,7 +1324,7 @@ fun TradeFormDialog(
                                     ) {
                                         AsyncImage(
                                             model = File(afterScreenshotPath!!),
-                                            contentDescription = "Selected after chart screenshot",
+                                            contentDescription = if (id) "Screenshot chart sesudah terpilih" else "Selected after chart screenshot",
                                             contentScale = ContentScale.Crop,
                                             modifier = Modifier.fillMaxSize()
                                         )
@@ -1295,7 +1338,7 @@ fun TradeFormDialog(
                                                 .background(colors.background.copy(alpha = 0.85f))
                                                 .testTag("remove_after_screenshot_button")
                                         ) {
-                                            Icon(Icons.Default.Delete, contentDescription = "Remove after screenshot", tint = colors.loss, modifier = Modifier.size(20.dp))
+                                            Icon(Icons.Default.Delete, contentDescription = if (id) "Hapus screenshot sesudah" else "Remove after screenshot", tint = colors.loss, modifier = Modifier.size(20.dp))
                                         }
                                     }
                                     Spacer(Modifier.height(10.dp))
@@ -1317,7 +1360,11 @@ fun TradeFormDialog(
                                     Icon(Icons.Default.Image, contentDescription = null, tint = colors.gold, modifier = Modifier.size(20.dp))
                                     Spacer(Modifier.width(8.dp))
                                     Text(
-                                        text = if (afterScreenshotPath == null) "Upload After Chart" else "Replace After Chart",
+                                        text = if (afterScreenshotPath == null) {
+                                            if (id) "Unggah Chart Sesudah" else "Upload After Chart"
+                                        } else {
+                                            if (id) "Ganti Chart Sesudah" else "Replace After Chart"
+                                        },
                                         color = colors.textPrimary,
                                         textAlign = TextAlign.Center,
                                         maxLines = 2
@@ -1362,7 +1409,7 @@ fun TradeFormDialog(
                                 modifier = Modifier.size(15.dp)
                             )
                             Spacer(Modifier.width(4.dp))
-                            Text("Back", color = colors.textPrimary, maxLines = 1)
+                            Text(str("back"), color = colors.textPrimary, maxLines = 1)
                         }
                     } else {
                         Spacer(Modifier.width(68.dp))
@@ -1394,7 +1441,7 @@ fun TradeFormDialog(
                                 .height(40.dp)
                                 .testTag("trade_form_next_button")
                         ) {
-                            Text("Next", fontWeight = FontWeight.Bold, maxLines = 1)
+                            Text(if (id) "Lanjut" else "Next", fontWeight = FontWeight.Bold, maxLines = 1)
                             Spacer(Modifier.width(4.dp))
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowForward,
@@ -1420,7 +1467,7 @@ fun TradeFormDialog(
                         ) {
                             Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(15.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Save", fontWeight = FontWeight.Bold, maxLines = 1)
+                            Text(str("save"), fontWeight = FontWeight.Bold, maxLines = 1)
                         }
                     }
                 }
@@ -1449,7 +1496,7 @@ fun TradeFormDialog(
         var newBal by remember { mutableStateOf("5000") }
         AlertDialog(
             onDismissRequest = { showAddAccountDialog = false },
-            title = { Text("Add Trading Account") },
+            title = { Text(if (id) "Tambah Akun Trading" else "Add Trading Account") },
             text = {
                 ClearFocusOnKeyboardDismiss()
                 val dialogFocus = LocalFocusManager.current
@@ -1458,8 +1505,8 @@ fun TradeFormDialog(
                     OutlinedTextField(
                         value = newName,
                         onValueChange = { newName = it },
-                        label = { Text("Account Name") },
-                        placeholder = { Text("e.g., Bybit Sub Account") },
+                        label = { Text(str("account_name")) },
+                        placeholder = { Text(if (id) "mis., Akun Sub Bybit" else "e.g., Bybit Sub Account") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(
@@ -1473,7 +1520,7 @@ fun TradeFormDialog(
                     OutlinedTextField(
                         value = newBal,
                         onValueChange = { newBal = it },
-                        label = { Text("Starting Balance ($)") },
+                        label = { Text(if (id) "Saldo Awal ($)" else "Starting Balance ($)") },
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Decimal,
                             imeAction = ImeAction.Done
@@ -1506,13 +1553,13 @@ fun TradeFormDialog(
                         }
                     },
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                ) { Text("Add") }
+                ) { Text(str("add")) }
             },
             dismissButton = {
                 TextButton(
                     onClick = { showAddAccountDialog = false },
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                ) { Text("Cancel") }
+                ) { Text(str("cancel")) }
             }
         )
     }
@@ -1521,7 +1568,7 @@ fun TradeFormDialog(
         var newStrat by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showAddStrategyDialog = false },
-            title = { Text("Add Custom Strategy") },
+            title = { Text(if (id) "Tambah Strategi Kustom" else "Add Custom Strategy") },
             text = {
                 ClearFocusOnKeyboardDismiss()
                 val dialogFocus = LocalFocusManager.current
@@ -1529,8 +1576,8 @@ fun TradeFormDialog(
                 OutlinedTextField(
                     value = newStrat,
                     onValueChange = { newStrat = it },
-                    label = { Text("Strategy Name") },
-                    placeholder = { Text("e.g., Liquidity Sweep") },
+                    label = { Text(if (id) "Nama Strategi" else "Strategy Name") },
+                    placeholder = { Text(if (id) "mis., Liquidity Sweep" else "e.g., Liquidity Sweep") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(
@@ -1556,13 +1603,13 @@ fun TradeFormDialog(
                         }
                     },
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                ) { Text("Add") }
+                ) { Text(str("add")) }
             },
             dismissButton = {
                 TextButton(
                     onClick = { showAddStrategyDialog = false },
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                ) { Text("Cancel") }
+                ) { Text(str("cancel")) }
             }
         )
     }
@@ -1576,14 +1623,14 @@ fun TradeFormDialog(
             icon = {
                 Icon(
                     imageVector = Icons.Default.WarningAmber,
-                    contentDescription = "Discipline warning",
+                    contentDescription = if (id) "Peringatan disiplin" else "Discipline warning",
                     tint = colors.loss,
                     modifier = Modifier.size(28.dp)
                 )
             },
             title = {
                 Text(
-                    text = "Discipline Warning",
+                    text = if (id) "Peringatan Disiplin" else "Discipline Warning",
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     color = colors.loss
                 )
@@ -1596,7 +1643,11 @@ fun TradeFormDialog(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "One or more risk guardrails or discipline rules are currently violated:",
+                        text = if (id) {
+                            "Satu atau beberapa batas risiko atau aturan disiplin sedang dilanggar:"
+                        } else {
+                            "One or more risk guardrails or discipline rules are currently violated:"
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.textPrimary
                     )
@@ -1623,7 +1674,11 @@ fun TradeFormDialog(
                         }
                     }
                     Text(
-                        text = "Are you sure you want to override your rules and save this trade?",
+                        text = if (id) {
+                            "Yakin ingin mengabaikan aturan dan tetap menyimpan trade ini?"
+                        } else {
+                            "Are you sure you want to override your rules and save this trade?"
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.textSecondary
                     )
@@ -1645,7 +1700,7 @@ fun TradeFormDialog(
                         .defaultMinSize(minHeight = 48.dp)
                         .testTag("discipline_warning_confirm_button")
                 ) {
-                    Text("Save Anyway", fontWeight = FontWeight.Bold)
+                    Text(if (id) "Tetap Simpan" else "Save Anyway", fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -1660,7 +1715,7 @@ fun TradeFormDialog(
                         .defaultMinSize(minHeight = 48.dp)
                         .testTag("discipline_warning_cancel_button")
                 ) {
-                    Text("Cancel", color = colors.textPrimary)
+                    Text(str("cancel"), color = colors.textPrimary)
                 }
             }
         )
@@ -1709,7 +1764,7 @@ private fun DateFieldTile(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
-                        contentDescription = "Clear date",
+                        contentDescription = if (isIndonesian(LocalAppLanguage.current)) "Hapus tanggal" else "Clear date",
                         tint = colors.textSecondary,
                         modifier = Modifier.size(18.dp)
                     )

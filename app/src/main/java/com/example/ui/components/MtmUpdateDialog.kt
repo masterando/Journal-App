@@ -83,6 +83,9 @@ import com.example.data.TradeSide
 import com.example.domain.LivePriceResult
 import com.example.domain.RiskCalculator
 import com.example.ui.Formatters
+import com.example.ui.LocalAppLanguage
+import com.example.ui.isIndonesian
+import com.example.ui.str
 import com.example.ui.theme.LocalTradingColors
 import com.example.ui.theme.MonoTypography
 import java.util.Locale
@@ -99,6 +102,8 @@ fun MtmUpdateDialog(
     onDismiss: () -> Unit
 ) {
     val colors = LocalTradingColors.current
+    val lang = LocalAppLanguage.current
+    val id = isIndonesian(lang)
     val marketType = MarketType.fromString(trade.marketType)
     val side = TradeSide.fromString(trade.side)
     val remainingPercent = remember(partialExits) {
@@ -245,7 +250,11 @@ fun MtmUpdateDialog(
                         )
                         Text(
                             text = if (partialExits.isNotEmpty()) {
-                                "${remainingPercent.roundToInt()}% Runner · Entry ${Formatters.formatPrice(trade.entryPrice)} · TP ${Formatters.formatPrice(trade.takeProfitPrice)}"
+                                if (id) {
+                                    "${remainingPercent.roundToInt()}% Sisa · Entry ${Formatters.formatPrice(trade.entryPrice)} · TP ${Formatters.formatPrice(trade.takeProfitPrice)}"
+                                } else {
+                                    "${remainingPercent.roundToInt()}% Runner · Entry ${Formatters.formatPrice(trade.entryPrice)} · TP ${Formatters.formatPrice(trade.takeProfitPrice)}"
+                                }
                             } else {
                                 "Entry ${Formatters.formatPrice(trade.entryPrice)} · SL ${Formatters.formatPrice(trade.stopLossPrice)} · TP ${Formatters.formatPrice(trade.takeProfitPrice)}"
                             },
@@ -258,7 +267,7 @@ fun MtmUpdateDialog(
                     IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
                         Icon(
                             imageVector = Icons.Default.Close,
-                            contentDescription = "Close",
+                            contentDescription = str("close"),
                             tint = colors.textSecondary,
                             modifier = Modifier.size(18.dp)
                         )
@@ -291,7 +300,7 @@ fun MtmUpdateDialog(
                             showBorder = false
                         ) {
                             Text(
-                                text = "Log Unrealized PnL Update",
+                                text = if (id) "Catat Update PnL Mengambang" else "Log Unrealized PnL Update",
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                 color = colors.gold,
                                 maxLines = 1,
@@ -299,7 +308,11 @@ fun MtmUpdateDialog(
                             )
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                text = "Enter current Mark Price to auto-calculate floating PnL, or type Unrealized PnL ($) directly.",
+                                text = if (id) {
+                                    "Masukkan Harga Mark untuk hitung PnL mengambang otomatis, atau ketik PnL ($) langsung."
+                                } else {
+                                    "Enter current Mark Price to auto-calculate floating PnL, or type Unrealized PnL ($) directly."
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.textSecondary
                             )
@@ -320,7 +333,7 @@ fun MtmUpdateDialog(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = "Mark Price",
+                                            text = if (id) "Harga Mark" else "Mark Price",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = colors.textSecondary,
                                             maxLines = 1,
@@ -345,7 +358,7 @@ fun MtmUpdateDialog(
                                                             }
                                                         }.onFailure { err ->
                                                             livePriceError = err.localizedMessage
-                                                                ?: "Could not fetch live price"
+                                                                ?: if (id) "Gagal mengambil harga live" else "Could not fetch live price"
                                                         }
                                                     }
                                                 }
@@ -369,7 +382,7 @@ fun MtmUpdateDialog(
                                                 } else {
                                                     Icon(
                                                         imageVector = Icons.Default.Sync,
-                                                        contentDescription = "Sync live price",
+                                                        contentDescription = if (id) "Sinkron harga live" else "Sync live price",
                                                         tint = colors.gold,
                                                         modifier = Modifier.size(13.dp)
                                                     )
@@ -420,7 +433,7 @@ fun MtmUpdateDialog(
                                         contentAlignment = Alignment.CenterStart
                                     ) {
                                         Text(
-                                            text = "Unrealized ($)",
+                                            text = if (id) "Mengambang ($)" else "Unrealized ($)",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = colors.textSecondary,
                                             maxLines = 1,
@@ -495,7 +508,7 @@ fun MtmUpdateDialog(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = "Floating Estimate",
+                                            text = if (id) "Estimasi Floating" else "Floating Estimate",
                                             style = MaterialTheme.typography.labelMedium,
                                             color = colors.textSecondary,
                                             maxLines = 1
@@ -555,7 +568,11 @@ fun MtmUpdateDialog(
                                             ) {
                                                 Text("SL", style = MonoTypography.Tiny, color = colors.loss)
                                                 Text(
-                                                    text = "${(animatedSlToTp * 100f).roundToInt()}% toward TP",
+                                                    text = if (id) {
+                                                        "${(animatedSlToTp * 100f).roundToInt()}% menuju TP"
+                                                    } else {
+                                                        "${(animatedSlToTp * 100f).roundToInt()}% toward TP"
+                                                    },
                                                     style = MonoTypography.Tiny.copy(fontWeight = FontWeight.SemiBold),
                                                     color = colors.gold
                                                 )
@@ -587,8 +604,8 @@ fun MtmUpdateDialog(
                             OutlinedTextField(
                                 value = noteText,
                                 onValueChange = { noteText = it },
-                                label = { Text("Progress Note (optional)") },
-                                placeholder = { Text("e.g., Broke local resistance, holding for TP") },
+                                label = { Text(if (id) "Catatan Progres (opsional)" else "Progress Note (optional)") },
+                                placeholder = { Text(if (id) "mis., Tembus resistance lokal, hold ke TP" else "e.g., Broke local resistance, holding for TP") },
                                 maxLines = 2,
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                                 keyboardActions = KeyboardActions(
@@ -606,7 +623,7 @@ fun MtmUpdateDialog(
                         // MTM History Timeline (borderless surfaceElevated rows)
                         if (sortedDescending.isNotEmpty()) {
                             Text(
-                                text = "MTM History (${sortedDescending.size})",
+                                text = if (id) "Riwayat MTM (${sortedDescending.size})" else "MTM History (${sortedDescending.size})",
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                 color = colors.textPrimary
                             )
@@ -683,7 +700,7 @@ fun MtmUpdateDialog(
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Default.Delete,
-                                                    contentDescription = "Delete MTM snapshot",
+                                                    contentDescription = if (id) "Hapus snapshot MTM" else "Delete MTM snapshot",
                                                     tint = colors.loss.copy(alpha = 0.85f),
                                                     modifier = Modifier.size(18.dp)
                                                 )
@@ -752,7 +769,7 @@ fun MtmUpdateDialog(
                             .testTag("mtm_save_button")
                     ) {
                         Text(
-                            text = "Log MTM",
+                            text = if (id) "Catat MTM" else "Log MTM",
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis

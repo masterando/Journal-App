@@ -1,19 +1,15 @@
 package com.example.ui.screens
 
+import android.content.Context
 import android.net.Uri
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
@@ -52,8 +48,8 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.CandlestickChart
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.outlined.UnfoldLess
+import androidx.compose.material.icons.outlined.UnfoldMore
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -69,6 +65,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,6 +73,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -97,8 +95,15 @@ import com.example.data.StrategyEntity
 import com.example.data.TradeEntity
 import com.example.data.TradeStatus
 import com.example.ui.Formatters
+import com.example.ui.LocalAppLanguage
 import com.example.ui.LocalPrivacyMode
 import com.example.ui.TradeFilterState
+import com.example.ui.datePresetLabel
+import com.example.ui.formatAccountDisplayName
+import com.example.ui.marketTypeLabel
+import com.example.ui.str
+import com.example.ui.strFmt
+import com.example.ui.tradeStatusLabel
 import com.example.ui.components.CompactDropdownItem
 import com.example.ui.components.CompactDropdownMenu
 import com.example.ui.components.EmptyStateCard
@@ -142,7 +147,22 @@ fun TradeJournalScreen(
 ) {
     val colors = LocalTradingColors.current
     val isPrivacyMode = LocalPrivacyMode.current
+    val lang = LocalAppLanguage.current
+    val context = LocalContext.current
+    val compactPrefKey = remember(marketType) { "compact_mode_${marketType.name.lowercase()}" }
+    val uiPrefs = remember(context) {
+        context.getSharedPreferences("trade_journal_ui_prefs", Context.MODE_PRIVATE)
+    }
+    var isCompactMode by rememberSaveable(marketType.name) {
+        mutableStateOf(uiPrefs.getBoolean(compactPrefKey, false))
+    }
+    val memoizedTrades = remember(trades) { trades }
+    val memoizedMtmUpdatesByTradeId = remember(mtmUpdatesByTradeId) { mtmUpdatesByTradeId }
     val accountMap = remember(accounts) { accounts.associateBy { it.id } }
+    val accountDisplayNamesById = remember(accounts, lang) {
+        accounts.associate { it.id to formatAccountDisplayName(lang, it.name) }
+    }
+    val defaultAccountDisplayName = remember(lang) { formatAccountDisplayName(lang, "Main Account") }
 
     var accountMenuOpen by remember { mutableStateOf(false) }
     var strategyMenuOpen by remember { mutableStateOf(false) }
@@ -150,13 +170,13 @@ fun TradeJournalScreen(
     var statusMenuOpen by remember { mutableStateOf(false) }
     var filtersExpanded by remember { mutableStateOf(false) }
 
-    val openTrades = remember(trades) { trades.filter { it.status == TradeStatus.RUN.name } }
+    val openTrades = remember(memoizedTrades) { memoizedTrades.filter { it.status == TradeStatus.RUN.name } }
     val openCount = openTrades.size
-    val realizedPnl = remember(trades) {
-        trades.filter { it.status != TradeStatus.RUN.name }.sumOf { it.pnlDollar }
+    val realizedPnl = remember(memoizedTrades) {
+        memoizedTrades.filter { it.status != TradeStatus.RUN.name }.sumOf { it.pnlDollar }
     }
-    val latestMtmByTradeId = remember(mtmUpdatesByTradeId) {
-        mtmUpdatesByTradeId.mapValues { (_, list) ->
+    val latestMtmByTradeId = remember(memoizedMtmUpdatesByTradeId) {
+        memoizedMtmUpdatesByTradeId.mapValues { (_, list) ->
             list.maxWithOrNull(compareBy<MtmUpdateEntity> { it.timestampMillis }.thenBy { it.id })
         }
     }
@@ -189,8 +209,8 @@ fun TradeJournalScreen(
     }
 
     val listState = rememberLazyListState()
-    val selectedTrade = remember(trades, selectedTradeId) {
-        selectedTradeId?.let { id -> trades.firstOrNull { it.id == id } }
+    val selectedTrade = remember(memoizedTrades, selectedTradeId) {
+        selectedTradeId?.let { id -> memoizedTrades.firstOrNull { it.id == id } }
     }
     var lastViewedTrade by remember { mutableStateOf<TradeEntity?>(null) }
     if (selectedTrade != null) {
@@ -223,7 +243,7 @@ fun TradeJournalScreen(
             modifier = Modifier.fillMaxSize()
         ) { activeTradeId ->
             val detailTrade = if (activeTradeId != null) {
-                trades.firstOrNull { it.id == activeTradeId }
+                memoizedTrades.firstOrNull { it.id == activeTradeId }
                     ?: lastViewedTrade?.takeIf { it.id == activeTradeId }
             } else {
                 null
@@ -232,8 +252,8 @@ fun TradeJournalScreen(
             if (detailTrade != null) {
                 TradeDetailScreen(
                     trade = detailTrade,
-                    accountName = accountMap[detailTrade.accountId]?.name ?: "Main Account",
-                    mtmUpdates = mtmUpdatesByTradeId[detailTrade.id].orEmpty(),
+                    accountName = accountDisplayNamesById[detailTrade.accountId] ?: defaultAccountDisplayName,
+                    mtmUpdates = memoizedMtmUpdatesByTradeId[detailTrade.id].orEmpty(),
                     precomputedLatestMtm = latestMtmByTradeId[detailTrade.id],
                     partialExits = partialExitsByTradeId[detailTrade.id].orEmpty(),
                     onBack = { onSelectTradeId(null) },
@@ -263,7 +283,7 @@ fun TradeJournalScreen(
                         .fillMaxSize()
                         .clearFocusOnTapOutside(),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topPadding, bottom = bottomPadding),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(if (isCompactMode) 8.dp else 12.dp)
                 ) {
             // Unified Neutral Obsidian Top KPI Summary Container
             item(key = "journal_summary_strip", contentType = "summary_strip") {
@@ -276,9 +296,9 @@ fun TradeJournalScreen(
                 }
                 val mtmSubtitle = when {
                     openMtmSnapshots.isNotEmpty() ->
-                        "MTM ${Formatters.formatUsd(openFloatingMtmPnl, showSign = true, masked = isPrivacyMode)}"
-                    openCount > 0 -> "No MTM logged"
-                    else -> "No open positions"
+                        strFmt("mtm_fmt", Formatters.formatUsd(openFloatingMtmPnl, showSign = true, masked = isPrivacyMode))
+                    openCount > 0 -> str("no_mtm_logged")
+                    else -> str("no_open_positions")
                 }
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -292,10 +312,10 @@ fun TradeJournalScreen(
                             .height(IntrinsicSize.Min)
                     ) {
                         JournalBentoSummaryTile(
-                            label = "REALIZED PNL",
+                            label = str("realized_pnl"),
                             value = Formatters.formatUsd(realizedPnl, showSign = true, masked = isPrivacyMode),
                             valueColor = if (pnlPositive) colors.profit else colors.loss,
-                            subtitle = "${trades.size} ${marketType.label} trades",
+                            subtitle = strFmt("trades_count_suffix_fmt", memoizedTrades.size, marketTypeLabel(lang, marketType)),
                             subtitleColor = colors.textSecondary,
                             modifier = Modifier
                                 .weight(1f)
@@ -307,8 +327,8 @@ fun TradeJournalScreen(
                             color = Color.White.copy(alpha = 0.08f)
                         )
                         JournalBentoSummaryTile(
-                            label = "ACTIVE POSITIONS",
-                            value = "$openCount Open",
+                            label = str("active_positions"),
+                            value = strFmt("open_count_fmt", openCount),
                             valueColor = if (openCount > 0) colors.textPrimary else colors.textSecondary,
                             subtitle = mtmSubtitle,
                             subtitleColor = mtmColor,
@@ -363,7 +383,7 @@ fun TradeJournalScreen(
                             onValueChange = { q -> onUpdateFilter { it.copy(pairQuery = q) } },
                             placeholder = {
                                 Text(
-                                    text = "Search pair (BTC, ETH, HYPE)...",
+                                    text = if (lang == "ID") "Cari" else "Search",
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -454,7 +474,7 @@ fun TradeJournalScreen(
                         ) {
                             datePresets.forEach { preset ->
                                 FilterPill(
-                                    label = preset.label,
+                                    label = datePresetLabel(lang, preset),
                                     selected = filter.datePreset == preset,
                                     onClick = { onUpdateFilter { it.copy(datePreset = preset) } },
                                     compact = true
@@ -469,7 +489,9 @@ fun TradeJournalScreen(
 
                             // Account Dropdown Pill
                             Box {
-                                val accLabel = filter.accountId?.let { accountMap[it]?.name } ?: "All Accounts"
+                                val accLabel = filter.accountId?.let { id ->
+                                    accountMap[id]?.name?.let { formatAccountDisplayName(lang, it) }
+                                } ?: str("all_accounts")
                                 DropdownPill(
                                     label = accLabel,
                                     active = filter.accountId != null,
@@ -482,7 +504,7 @@ fun TradeJournalScreen(
                                     anchorWidthDp = with(density) { accountAnchorWidthPx.toDp() }
                                 ) {
                                     CompactDropdownItem(
-                                        label = "All Accounts",
+                                        label = str("all_accounts"),
                                         selected = filter.accountId == null,
                                         onClick = {
                                             onUpdateFilter { it.copy(accountId = null) }
@@ -491,7 +513,7 @@ fun TradeJournalScreen(
                                     )
                                     accounts.forEach { acc ->
                                         CompactDropdownItem(
-                                            label = acc.name,
+                                            label = formatAccountDisplayName(lang, acc.name),
                                             selected = filter.accountId == acc.id,
                                             onClick = {
                                                 onUpdateFilter { it.copy(accountId = acc.id) }
@@ -504,8 +526,11 @@ fun TradeJournalScreen(
 
                             // Status Dropdown Pill
                             Box {
+                                val selectedStatusLabel = filter.status?.let { raw ->
+                                    tradeStatusLabel(lang, TradeStatus.fromString(raw))
+                                } ?: str("status")
                                 DropdownPill(
-                                    label = filter.status ?: "Status",
+                                    label = selectedStatusLabel,
                                     active = filter.status != null,
                                     onClick = { statusMenuOpen = true },
                                     modifier = Modifier.onGloballyPositioned { statusAnchorWidthPx = it.size.width }
@@ -516,7 +541,7 @@ fun TradeJournalScreen(
                                     anchorWidthDp = with(density) { statusAnchorWidthPx.toDp() }
                                 ) {
                                     CompactDropdownItem(
-                                        label = "All Statuses",
+                                        label = str("all_statuses"),
                                         selected = filter.status == null,
                                         onClick = {
                                             onUpdateFilter { it.copy(status = null) }
@@ -525,7 +550,7 @@ fun TradeJournalScreen(
                                     )
                                     statusOptions.forEach { st ->
                                         CompactDropdownItem(
-                                            label = st,
+                                            label = tradeStatusLabel(lang, TradeStatus.fromString(st)),
                                             selected = filter.status == st,
                                             onClick = {
                                                 onUpdateFilter { it.copy(status = st) }
@@ -539,7 +564,7 @@ fun TradeJournalScreen(
                             // Strategy Dropdown Pill
                             Box {
                                 DropdownPill(
-                                    label = filter.strategy ?: "Strategy",
+                                    label = filter.strategy ?: str("strategy"),
                                     active = filter.strategy != null,
                                     onClick = { strategyMenuOpen = true },
                                     modifier = Modifier.onGloballyPositioned { strategyAnchorWidthPx = it.size.width }
@@ -550,7 +575,7 @@ fun TradeJournalScreen(
                                     anchorWidthDp = with(density) { strategyAnchorWidthPx.toDp() }
                                 ) {
                                     CompactDropdownItem(
-                                        label = "All Strategies",
+                                        label = str("all_strategies"),
                                         selected = filter.strategy == null,
                                         onClick = {
                                             onUpdateFilter { it.copy(strategy = null) }
@@ -574,7 +599,7 @@ fun TradeJournalScreen(
                             if (availableTags.isNotEmpty() || filter.tag != null) {
                                 Box {
                                     DropdownPill(
-                                        label = filter.tag?.let { "#$it" } ?: "Tag",
+                                        label = filter.tag?.let { "#$it" } ?: str("tag"),
                                         active = filter.tag != null,
                                         onClick = { tagMenuOpen = true },
                                         modifier = Modifier.onGloballyPositioned { tagAnchorWidthPx = it.size.width }
@@ -585,7 +610,7 @@ fun TradeJournalScreen(
                                         anchorWidthDp = with(density) { tagAnchorWidthPx.toDp() }
                                     ) {
                                         CompactDropdownItem(
-                                            label = "All Tags",
+                                            label = str("all_tags"),
                                             selected = filter.tag == null,
                                             onClick = {
                                                 onUpdateFilter { it.copy(tag = null) }
@@ -622,7 +647,7 @@ fun TradeJournalScreen(
                                     ) {
                                         Icon(Icons.Default.FilterAltOff, contentDescription = "Reset filters", tint = colors.loss, modifier = Modifier.size(15.dp))
                                         Spacer(Modifier.width(4.dp))
-                                        Text("Clear", style = MaterialTheme.typography.labelMedium, color = colors.loss)
+                                        Text(str("clear"), style = MaterialTheme.typography.labelMedium, color = colors.loss)
                                     }
                                 }
                             }
@@ -631,7 +656,7 @@ fun TradeJournalScreen(
                 }
             }
 
-            // Clean Section Header Row (Trades count + Pill Add Button)
+            // Clean Section Header Row (Trades count + Icon-only Add & Compact Mode Buttons)
             item(key = "journal_trades_header", contentType = "trades_header") {
                 Row(
                     modifier = Modifier
@@ -641,90 +666,91 @@ fun TradeJournalScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Trades ${trades.size}",
+                        text = strFmt("trades_header_fmt", memoizedTrades.size),
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = colors.textPrimary,
                         maxLines = 1
                     )
-                    Button(
-                        onClick = onAddTrade,
-                        shape = RoundedCornerShape(20.dp),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-                        border = if (isEntryLocked) BorderStroke(0.8.dp, colors.border) else null,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (isEntryLocked) colors.surfaceElevated else colors.gold,
-                            contentColor = if (isEntryLocked) colors.textMuted else colors.background
-                        ),
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .height(38.dp)
-                            .graphicsLayer { alpha = if (isEntryLocked) 0.48f else 1f }
-                            .testTag("fab_add_${marketType.name.lowercase()}")
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = stringResource(R.string.cd_add_trade),
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            text = "Add",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            maxLines = 1
-                        )
+                        Surface(
+                            onClick = onAddTrade,
+                            shape = CircleShape,
+                            color = if (isEntryLocked) colors.surfaceElevated else Color(0xFFF4F4F5),
+                            border = if (isEntryLocked) BorderStroke(0.8.dp, colors.border) else null,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .graphicsLayer { alpha = if (isEntryLocked) 0.48f else 1f }
+                                .testTag("fab_add_${marketType.name.lowercase()}")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.Add,
+                                    contentDescription = stringResource(R.string.cd_add_trade),
+                                    tint = if (isEntryLocked) colors.textMuted else Color(0xFF09090B),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+
+                        Surface(
+                            onClick = {
+                                val next = !isCompactMode
+                                isCompactMode = next
+                                uiPrefs.edit().putBoolean(compactPrefKey, next).apply()
+                            },
+                            shape = CircleShape,
+                            color = if (isCompactMode) Color(0xFFF4F4F5) else Color(0xFF1D1D22),
+                            border = if (isCompactMode) null else BorderStroke(0.8.dp, colors.border.copy(alpha = 0.7f)),
+                            modifier = Modifier
+                                .size(38.dp)
+                                .testTag("compact_mode_toggle_${marketType.name.lowercase()}")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = if (isCompactMode) Icons.Outlined.UnfoldMore else Icons.Outlined.UnfoldLess,
+                                    contentDescription = if (isCompactMode) "Switch to normal card view" else "Switch to compact card view",
+                                    tint = if (isCompactMode) Color(0xFF09090B) else Color(0xFFD4D4D8),
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
 
-            if (trades.isEmpty()) {
+            if (memoizedTrades.isEmpty()) {
                 item(key = "empty_trades", contentType = "empty_state") {
                     EmptyStateCard(
-                        title = "No ${marketType.label} Trades Found",
+                        title = strFmt("no_market_trades_found_fmt", marketTypeLabel(lang, marketType)),
                         subtitle = if (hasActiveFilters) {
-                            "Try clearing filters or broadening the date range."
+                            str("no_trades_filter_sub")
                         } else {
-                            "Tap + Add to calculate 2% position size and log your setup."
+                            strFmt("no_trades_empty_sub", marketTypeLabel(lang, marketType))
                         },
                         icon = Icons.Outlined.CandlestickChart
                     )
                 }
             } else {
                 items(
-                    items = trades,
+                    items = memoizedTrades,
                     key = { it.id },
-                    contentType = { "trade_card" }
+                    contentType = { if (isCompactMode) "trade_card_compact" else "trade_card" }
                 ) { trade ->
-                    val visibleState = remember(trade.id) {
-                        MutableTransitionState(false).apply { targetState = true }
-                    }
-                    AnimatedVisibility(
-                        visibleState = visibleState,
-                        modifier = Modifier.animateItem(),
-                        enter = fadeIn(
-                            animationSpec = tween(
-                                durationMillis = 220,
-                                easing = FastOutSlowInEasing
-                            )
-                        ) + slideInVertically(
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                stiffness = Spring.StiffnessMedium
-                            ),
-                            initialOffsetY = { fullHeight -> (fullHeight / 8).coerceAtMost(32) }
-                        )
-                    ) {
-                        ExpandableTradeCard(
-                            trade = trade,
-                            accountName = accountMap[trade.accountId]?.name ?: "Main Account",
-                            mtmUpdates = mtmUpdatesByTradeId[trade.id].orEmpty(),
-                            precomputedLatestMtm = latestMtmByTradeId[trade.id],
-                            partialExits = partialExitsByTradeId[trade.id].orEmpty(),
-                            onClick = { onSelectTradeId(trade.id) },
-                            onMoveSlToBep = { onMoveSlToBep(trade) },
-                            onQuickClose = { onQuickCloseTrade(trade) },
-                            onLogMtm = { onLogMtm(trade) }
-                        )
-                    }
+                    ExpandableTradeCard(
+                        trade = trade,
+                        accountName = accountDisplayNamesById[trade.accountId] ?: defaultAccountDisplayName,
+                        mtmUpdates = memoizedMtmUpdatesByTradeId[trade.id].orEmpty(),
+                        precomputedLatestMtm = latestMtmByTradeId[trade.id],
+                        partialExits = partialExitsByTradeId[trade.id].orEmpty(),
+                        onClick = { onSelectTradeId(trade.id) },
+                        onMoveSlToBep = { onMoveSlToBep(trade) },
+                        onQuickClose = { onQuickCloseTrade(trade) },
+                        onLogMtm = { onLogMtm(trade) },
+                        isCompact = isCompactMode
+                    )
                 }
             }
         }

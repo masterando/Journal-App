@@ -1,6 +1,8 @@
 package com.example.domain
 
+import android.content.Context
 import com.example.data.MarketType
+import com.example.ui.Formatters
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -8,7 +10,9 @@ import okhttp3.Request
 import org.json.JSONObject
 import java.io.IOException
 import java.net.ConnectException
+import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
+import java.net.URL
 import java.net.URLEncoder
 import java.net.UnknownHostException
 import java.util.Locale
@@ -21,11 +25,72 @@ data class LivePriceResult(
 )
 
 object LivePriceService {
+    private const val IDR_PREFS_NAME = "fx_rate_cache"
+    private const val KEY_IDR_RATE = "usd_idr_rate"
+    private const val KEY_IDR_FETCHED_AT = "usd_idr_fetched_at_ms"
+    private const val IDR_REFRESH_INTERVAL_MS = 30L * 60L * 1000L
+    private const val IDR_API_URL = "https://open.er-api.com/v6/latest/USD"
+
     private val httpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .connectTimeout(8, TimeUnit.SECONDS)
             .readTimeout(8, TimeUnit.SECONDS)
             .build()
+    }
+
+    suspend fun refreshLiveIdrRate(context: Context, force: Boolean = false) {
+        val appContext = context.applicationContext
+        withContext(Dispatchers.IO) {
+            val prefs = appContext.getSharedPreferences(IDR_PREFS_NAME, Context.MODE_PRIVATE)
+            val cachedRate = prefs.getString(KEY_IDR_RATE, null)
+                ?.toDoubleOrNull()
+                ?.takeIf { it.isFinite() && it > 10_000.0 }
+            val lastFetchedAt = prefs.getLong(KEY_IDR_FETCHED_AT, 0L)
+
+            if (cachedRate != null) {
+                withContext(Dispatchers.Main) {
+                    if (Formatters.idrRate != cachedRate) {
+                        Formatters.idrRate = cachedRate
+                    }
+                }
+            }
+
+            val elapsed = System.currentTimeMillis() - lastFetchedAt
+            if (!force && cachedRate != null && elapsed in 0L until IDR_REFRESH_INTERVAL_MS) {
+                return@withContext
+            }
+
+            var connection: HttpURLConnection? = null
+            try {
+                connection = (URL(IDR_API_URL).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 8_000
+                    readTimeout = 8_000
+                    setRequestProperty("Accept", "application/json")
+                    setRequestProperty("User-Agent", "JournalApp/1.0")
+                }
+                if (connection.responseCode in 200..299) {
+                    val body = connection.inputStream.bufferedReader().use { it.readText() }
+                    val fetchedRate = JSONObject(body)
+                        .optJSONObject("rates")
+                        ?.optDouble("IDR", Double.NaN)
+                        ?: Double.NaN
+                    if (!fetchedRate.isNaN() && fetchedRate.isFinite() && fetchedRate > 10_000.0) {
+                        prefs.edit()
+                            .putString(KEY_IDR_RATE, fetchedRate.toString())
+                            .putLong(KEY_IDR_FETCHED_AT, System.currentTimeMillis())
+                            .apply()
+                        withContext(Dispatchers.Main) {
+                            Formatters.idrRate = fetchedRate
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+                // Fall back cleanly to cached rate or Formatters.DEFAULT_IDR_RATE (16_000.0)
+            } finally {
+                connection?.disconnect()
+            }
+        }
     }
 
     /**

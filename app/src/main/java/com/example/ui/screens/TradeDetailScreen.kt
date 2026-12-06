@@ -91,6 +91,7 @@ import com.example.data.TradeStatus
 import com.example.domain.AnalyticsEngine
 import com.example.domain.RiskCalculator
 import com.example.ui.Formatters
+import com.example.ui.LocalAppLanguage
 import com.example.ui.LocalPrivacyMode
 import com.example.ui.components.MtmProgressSection
 import com.example.ui.components.RuleCheckBadge
@@ -99,6 +100,11 @@ import com.example.ui.components.StatusBadge
 import com.example.ui.components.TradeTagChip
 import com.example.ui.components.TradingCard
 import com.example.ui.components.pressScale
+import com.example.ui.disciplineCategoryLabel
+import com.example.ui.formatAccountDisplayName
+import com.example.ui.isIndonesian
+import com.example.ui.str
+import com.example.ui.strFmt
 import com.example.ui.theme.LocalTradingColors
 import com.example.ui.theme.MonoTypography
 import java.io.File
@@ -132,6 +138,8 @@ fun TradeDetailScreen(
     BackHandler(onBack = onBack)
 
     val colors = LocalTradingColors.current
+    val lang = LocalAppLanguage.current
+    val id = isIndonesian(lang)
     val isPrivacyMode = LocalPrivacyMode.current
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
@@ -185,11 +193,11 @@ fun TradeDetailScreen(
     val openDateText = remember(trade.openTimeMillis) {
         Formatters.formatDateTime(trade.openTimeMillis)
     }
-    val closeDateText = remember(trade.closeTimeMillis) {
-        trade.closeTimeMillis?.let { Formatters.formatDateTime(it) } ?: "Still Open"
+    val closeDateText = remember(trade.closeTimeMillis, lang) {
+        trade.closeTimeMillis?.let { Formatters.formatDateTime(it) } ?: if (id) "Masih Terbuka" else "Still Open"
     }
-    val durationText = remember(trade.openTimeMillis, trade.closeTimeMillis) {
-        trade.closeTimeMillis?.let { AnalyticsEngine.formatDuration(it - trade.openTimeMillis) } ?: "Active"
+    val durationText = remember(trade.openTimeMillis, trade.closeTimeMillis, lang) {
+        trade.closeTimeMillis?.let { AnalyticsEngine.formatDuration(it - trade.openTimeMillis) } ?: if (id) "Aktif" else "Active"
     }
 
     val beforeFile = remember(trade.screenshotPath) {
@@ -263,7 +271,7 @@ fun TradeDetailScreen(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back to trades",
+                            contentDescription = if (id) "Kembali ke daftar trade" else "Back to trades",
                             tint = colors.textPrimary
                         )
                     }
@@ -348,7 +356,7 @@ fun TradeDetailScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Edit,
-                            contentDescription = stringResource(R.string.cd_edit_trade),
+                            contentDescription = if (id) "Ubah trade" else "Edit trade",
                             tint = colors.gold,
                             modifier = Modifier.size(20.dp)
                         )
@@ -361,7 +369,7 @@ fun TradeDetailScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Delete,
-                            contentDescription = stringResource(R.string.cd_delete_trade),
+                            contentDescription = if (id) "Hapus trade" else "Delete trade",
                             tint = colors.loss,
                             modifier = Modifier.size(20.dp)
                         )
@@ -380,20 +388,20 @@ fun TradeDetailScreen(
                 val heroCaption = when {
                     status == TradeStatus.RUN && latestMtm != null -> {
                         if (latestMtm.markPrice > 0.0) {
-                            "Unrealized MTM · Mark ${Formatters.formatPrice(latestMtm.markPrice)}"
+                            if (id) "MTM Belum Terealisasi · Mark ${Formatters.formatPrice(latestMtm.markPrice)}" else "Unrealized MTM · Mark ${Formatters.formatPrice(latestMtm.markPrice)}"
                         } else {
-                            "Unrealized Mark-to-Market"
+                            if (id) "Mark-to-Market Belum Terealisasi" else "Unrealized Mark-to-Market"
                         }
                     }
-                    status == TradeStatus.RUN -> "Active Open Position"
-                    else -> "Realized Net PnL"
+                    status == TradeStatus.RUN -> if (id) "Posisi Terbuka Aktif" else "Active Open Position"
+                    else -> if (id) "PnL Bersih Terealisasi" else "Realized Net PnL"
                 }
 
                 val heroPrimary = when {
                     status == TradeStatus.RUN && latestMtm != null -> {
                         Formatters.formatUsd(latestMtm.unrealizedPnlDollar, showSign = true, masked = isPrivacyMode)
                     }
-                    status == TradeStatus.RUN -> "OPEN"
+                    status == TradeStatus.RUN -> str("open")
                     else -> Formatters.formatUsd(trade.pnlDollar, showSign = true, masked = isPrivacyMode)
                 }
 
@@ -404,7 +412,7 @@ fun TradeDetailScreen(
                     status == TradeStatus.RUN && calc.riskRewardRatio > 0.0 -> {
                         String.format(Locale.US, "Target 1:%.2fR", calc.riskRewardRatio)
                     }
-                    status == TradeStatus.RUN -> "No MTM logged yet"
+                    status == TradeStatus.RUN -> str("no_mtm_logged")
                     marketType == MarketType.FUTURE -> {
                         "${Formatters.formatR(trade.pnlRMultiple)} · ${Formatters.formatPercent(trade.pnlPercent, showSign = true)}"
                     }
@@ -469,12 +477,12 @@ fun TradeDetailScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.ShowChart,
-                                    contentDescription = "Update MTM",
+                                    contentDescription = if (id) "Perbarui MTM" else "Update MTM",
                                     modifier = Modifier.size(15.dp)
                                 )
                                 Spacer(Modifier.width(5.dp))
                                 Text(
-                                    text = "Update MTM",
+                                    text = if (id) "Perbarui MTM" else "Update MTM",
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold
@@ -507,12 +515,12 @@ fun TradeDetailScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.CallSplit,
-                                    contentDescription = "Partial TP",
+                                    contentDescription = if (id) "TP Parsial" else "Partial TP",
                                     modifier = Modifier.size(15.dp)
                                 )
                                 Spacer(Modifier.width(5.dp))
                                 Text(
-                                    text = "Partial TP",
+                                    text = if (id) "TP Parsial" else "Partial TP",
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold
@@ -554,12 +562,12 @@ fun TradeDetailScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Shield,
-                                    contentDescription = "Move SL to BEP",
+                                    contentDescription = if (id) "Geser SL ke BEP" else "Move SL to BEP",
                                     modifier = Modifier.size(15.dp)
                                 )
                                 Spacer(Modifier.width(5.dp))
                                 Text(
-                                    text = if (trade.isBreakevenMoved) "BEP ✓" else "SL to BEP",
+                                    text = if (trade.isBreakevenMoved) str("bep_done") else if (id) "SL ke BEP" else "SL to BEP",
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold
@@ -590,12 +598,12 @@ fun TradeDetailScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.CheckCircle,
-                                    contentDescription = "Quick Close",
+                                    contentDescription = if (id) "Tutup Cepat" else "Quick Close",
                                     modifier = Modifier.size(15.dp)
                                 )
                                 Spacer(Modifier.width(5.dp))
                                 Text(
-                                    text = "Quick Close",
+                                    text = if (id) "Tutup Cepat" else "Quick Close",
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold
@@ -643,7 +651,7 @@ fun TradeDetailScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Scale-Out / Partial Exits",
+                            text = if (id) "Scale-Out / Exit Parsial" else "Scale-Out / Partial Exits",
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                             color = colors.gold,
                             maxLines = 1,
@@ -677,13 +685,17 @@ fun TradeDetailScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "${bookedPct.roundToInt()}% Booked · ${remainingPct.roundToInt()}% Runner",
+                            text = if (id) {
+                                "${bookedPct.roundToInt()}% Diamankan · ${remainingPct.roundToInt()}% Sisa"
+                            } else {
+                                "${bookedPct.roundToInt()}% Booked · ${remainingPct.roundToInt()}% Runner"
+                            },
                             style = MonoTypography.Tiny.copy(fontWeight = FontWeight.SemiBold),
                             color = colors.textPrimary,
                             maxLines = 1
                         )
                         Text(
-                            text = "${sortedPartials.size} ${if (sortedPartials.size == 1) "exit" else "exits"}",
+                            text = "${sortedPartials.size} ${if (id) "exit" else if (sortedPartials.size == 1) "exit" else "exits"}",
                             style = MonoTypography.Tiny,
                             color = colors.textSecondary,
                             maxLines = 1
@@ -766,7 +778,7 @@ fun TradeDetailScreen(
                                             text = buildString {
                                                 append(Formatters.formatDateTime(exit.timestampMillis))
                                                 if (exit.feeDollar > 0.0) {
-                                                    append(" · Fee ")
+                                                    append(if (id) " · Biaya " else " · Fee ")
                                                     append(Formatters.formatUsd(exit.feeDollar, masked = isPrivacyMode))
                                                 }
                                             },
@@ -812,7 +824,7 @@ fun TradeDetailScreen(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.Delete,
-                                            contentDescription = "Delete partial exit",
+                                            contentDescription = if (id) "Hapus exit parsial" else "Delete partial exit",
                                             tint = colors.loss.copy(alpha = 0.85f),
                                             modifier = Modifier.size(16.dp)
                                         )
@@ -829,7 +841,7 @@ fun TradeDetailScreen(
         item(key = "detail_metrics", contentType = "detail_metrics") {
             TradingCard(contentPadding = PaddingValues(16.dp)) {
                 Text(
-                    text = "Setup & Execution Metrics",
+                    text = if (id) "Metrik Setup & Eksekusi" else "Setup & Execution Metrics",
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                     color = colors.gold
                 )
@@ -850,13 +862,13 @@ fun TradeDetailScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    DetailMetricCell("Pos. Size", Formatters.formatUsd(calc.positionSizeUsdt, masked = isPrivacyMode), Modifier.weight(1f))
+                    DetailMetricCell(if (id) "Ukuran Posisi" else "Pos. Size", Formatters.formatUsd(calc.positionSizeUsdt, masked = isPrivacyMode), Modifier.weight(1f))
                     DetailMetricCell(
-                        "Risk (${AnalyticsEngine.formatLimitNumber(trade.riskPercent)}%)",
+                        "${if (id) "Risiko" else "Risk"} (${AnalyticsEngine.formatLimitNumber(trade.riskPercent)}%)",
                         Formatters.formatUsd(calc.riskAmountDollar, masked = isPrivacyMode),
                         Modifier.weight(1f)
                     )
-                    DetailMetricCell("Duration", durationText, Modifier.weight(1f))
+                    DetailMetricCell(if (id) "Durasi" else "Duration", durationText, Modifier.weight(1f))
                 }
 
                 if (trade.exitPrice > 0.0 || trade.feeDollar != 0.0 || trade.fundingDollar != 0.0) {
@@ -868,12 +880,12 @@ fun TradeDetailScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         DetailMetricCell(
-                            "Exit Price",
+                            if (id) "Harga Exit" else "Exit Price",
                             if (trade.exitPrice > 0.0) Formatters.formatPrice(trade.exitPrice) else "—",
                             Modifier.weight(1f)
                         )
                         DetailMetricCell(
-                            "Trading Fee",
+                            if (id) "Biaya Trade" else "Trading Fee",
                             Formatters.formatUsd(trade.feeDollar, masked = isPrivacyMode),
                             Modifier.weight(1f)
                         )
@@ -902,7 +914,7 @@ fun TradeDetailScreen(
         item(key = "detail_strategy_psychology", contentType = "detail_strategy_psychology") {
             TradingCard(contentPadding = PaddingValues(16.dp)) {
                 Text(
-                    text = "Strategy, Psychology & Review",
+                    text = if (id) "Strategi, Psikologi & Ulasan" else "Strategy, Psychology & Review",
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                     color = colors.gold
                 )
@@ -912,8 +924,8 @@ fun TradeDetailScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    DetailMetricCell("Strategy", trade.strategy.ifBlank { "—" }, Modifier.weight(1f))
-                    DetailMetricCell("Account", accountName, Modifier.weight(1f))
+                    DetailMetricCell(str("strategy"), trade.strategy.ifBlank { "—" }, Modifier.weight(1f))
+                    DetailMetricCell(if (id) "Akun" else "Account", formatAccountDisplayName(lang, accountName), Modifier.weight(1f))
                 }
 
                 Spacer(Modifier.height(10.dp))
@@ -922,14 +934,14 @@ fun TradeDetailScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    DetailMetricCell("Open Date", openDateText, Modifier.weight(1f))
-                    DetailMetricCell("Close Date", closeDateText, Modifier.weight(1f))
+                    DetailMetricCell(if (id) "Tanggal Buka" else "Open Date", openDateText, Modifier.weight(1f))
+                    DetailMetricCell(if (id) "Tanggal Tutup" else "Close Date", closeDateText, Modifier.weight(1f))
                 }
 
                 if (tags.isNotEmpty()) {
                     Spacer(Modifier.height(12.dp))
                     Text(
-                        text = "Tags",
+                        text = str("tags"),
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                         color = colors.textSecondary
                     )
@@ -969,7 +981,7 @@ fun TradeDetailScreen(
                             )
                             Spacer(Modifier.width(3.dp))
                             Text(
-                                text = "Grade ${trade.grade}/10",
+                                text = strFmt("grade_fmt", trade.grade),
                                 style = MonoTypography.Tiny.copy(fontWeight = FontWeight.Bold),
                                 color = colors.gold,
                                 maxLines = 1
@@ -984,18 +996,32 @@ fun TradeDetailScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    DetailMetricCell("Emotion Before", trade.emotionBefore.ifBlank { "—" }, Modifier.weight(1f))
-                    DetailMetricCell("Emotion After", trade.emotionAfter.ifBlank { "—" }, Modifier.weight(1f))
+                    DetailMetricCell(
+                        if (id) "Emosi Sebelum" else "Emotion Before",
+                        trade.emotionBefore.ifBlank { "—" }.let { if (it == "—") it else disciplineCategoryLabel(lang, it) },
+                        Modifier.weight(1f)
+                    )
+                    DetailMetricCell(
+                        if (id) "Emosi Sesudah" else "Emotion After",
+                        trade.emotionAfter.ifBlank { "—" }.let { if (it == "—") it else disciplineCategoryLabel(lang, it) },
+                        Modifier.weight(1f)
+                    )
                 }
 
                 if (trade.reasonBefore.isNotBlank()) {
                     Spacer(Modifier.height(12.dp))
-                    DetailNoteBlock(title = "Reason Before / Pre-Trade Thesis", body = trade.reasonBefore)
+                    DetailNoteBlock(
+                        title = if (id) "Alasan Sebelum / Tesis Pra-Trade" else "Reason Before / Pre-Trade Thesis",
+                        body = trade.reasonBefore
+                    )
                 }
 
                 if (trade.lessonLearned.isNotBlank()) {
                     Spacer(Modifier.height(10.dp))
-                    DetailNoteBlock(title = "Lesson Learned", body = trade.lessonLearned)
+                    DetailNoteBlock(
+                        title = if (id) "Pelajaran yang Dipetik" else "Lesson Learned",
+                        body = trade.lessonLearned
+                    )
                 }
             }
         }
@@ -1013,7 +1039,7 @@ fun TradeDetailScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Chart & Evidence",
+                        text = if (id) "Chart & Bukti" else "Chart & Evidence",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         color = colors.gold
                     )
@@ -1037,12 +1063,20 @@ fun TradeDetailScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.AddPhotoAlternate,
-                                contentDescription = if (hasAfter) "Replace After Chart" else "Add After Chart",
+                                contentDescription = if (hasAfter) {
+                                    if (id) "Ganti Chart Sesudah" else "Replace After Chart"
+                                } else {
+                                    if (id) "Tambah Chart Sesudah" else "Add After Chart"
+                                },
                                 tint = colors.gold,
                                 modifier = Modifier.size(14.dp)
                             )
                             Text(
-                                text = if (hasAfter) "Replace After" else "+ Add After Chart",
+                                text = if (hasAfter) {
+                                    if (id) "Ganti Sesudah" else "Replace After"
+                                } else {
+                                    if (id) "+ Chart Sesudah" else "+ Add After Chart"
+                                },
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold
@@ -1090,7 +1124,7 @@ fun TradeDetailScreen(
                             Spacer(Modifier.width(10.dp))
                             Icon(
                                 imageVector = Icons.Default.OpenInNew,
-                                contentDescription = stringResource(R.string.cd_open_link),
+                                contentDescription = if (id) "Buka tautan chart" else "Open chart link",
                                 tint = colors.gold,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -1101,7 +1135,7 @@ fun TradeDetailScreen(
                 if (hasBothCharts) {
                     Spacer(Modifier.height(12.dp))
                     // Compact 3-way segmented toggle: Before | After | Split
-                    val compareTabs = listOf("Before", "After", "Split")
+                    val compareTabs = if (id) listOf("Sebelum", "Sesudah", "Pisah") else listOf("Before", "After", "Split")
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = colors.surfaceElevated,
@@ -1152,7 +1186,7 @@ fun TradeDetailScreen(
                         ) {
                             ChartPreviewTile(
                                 request = beforeRequest!!,
-                                badgeText = "BEFORE",
+                                badgeText = if (id) "SEBELUM" else "BEFORE",
                                 badgeAccent = colors.gold,
                                 compact = true,
                                 onClick = { onImageClick(trade.screenshotPath!!) },
@@ -1163,7 +1197,7 @@ fun TradeDetailScreen(
                             )
                             ChartPreviewTile(
                                 request = afterRequest!!,
-                                badgeText = "AFTER",
+                                badgeText = if (id) "SESUDAH" else "AFTER",
                                 badgeAccent = colors.profit,
                                 compact = true,
                                 onClick = { onImageClick(trade.afterScreenshotPath!!) },
@@ -1183,7 +1217,7 @@ fun TradeDetailScreen(
                             if (mode == 0) {
                                 ChartPreviewTile(
                                     request = beforeRequest!!,
-                                    badgeText = "BEFORE · ENTRY",
+                                    badgeText = if (id) "SEBELUM · ENTRY" else "BEFORE · ENTRY",
                                     badgeAccent = colors.gold,
                                     compact = false,
                                     onClick = { onImageClick(trade.screenshotPath!!) },
@@ -1195,7 +1229,7 @@ fun TradeDetailScreen(
                             } else {
                                 ChartPreviewTile(
                                     request = afterRequest!!,
-                                    badgeText = "AFTER · EXIT",
+                                    badgeText = if (id) "SESUDAH · EXIT" else "AFTER · EXIT",
                                     badgeAccent = colors.profit,
                                     compact = false,
                                     onClick = { onImageClick(trade.afterScreenshotPath!!) },
@@ -1211,7 +1245,7 @@ fun TradeDetailScreen(
                     Spacer(Modifier.height(10.dp))
                     ChartPreviewTile(
                         request = beforeRequest!!,
-                        badgeText = "BEFORE · ENTRY",
+                        badgeText = if (id) "SEBELUM · ENTRY" else "BEFORE · ENTRY",
                         badgeAccent = colors.gold,
                         compact = false,
                         onClick = { onImageClick(trade.screenshotPath!!) },
@@ -1224,7 +1258,7 @@ fun TradeDetailScreen(
                     Spacer(Modifier.height(10.dp))
                     ChartPreviewTile(
                         request = afterRequest!!,
-                        badgeText = "AFTER · EXIT",
+                        badgeText = if (id) "SESUDAH · EXIT" else "AFTER · EXIT",
                         badgeAccent = colors.profit,
                         compact = false,
                         onClick = { onImageClick(trade.afterScreenshotPath!!) },
@@ -1236,7 +1270,11 @@ fun TradeDetailScreen(
                 } else if (trade.chartLink.isBlank()) {
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "No chart screenshots attached yet. Tap + Add After Chart to compare your exit execution.",
+                        text = if (id) {
+                            "Belum ada screenshot chart. Ketuk + Chart Sesudah untuk membandingkan eksekusi exit Anda."
+                        } else {
+                            "No chart screenshots attached yet. Tap + Add After Chart to compare your exit execution."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.textMuted
                     )
@@ -1264,12 +1302,12 @@ fun TradeDetailScreen(
             ) {
                 Icon(
                     imageVector = Icons.Default.AutoAwesome,
-                    contentDescription = "AI Trade Review",
+                    contentDescription = if (id) "Ulasan Trade AI" else "AI Trade Review",
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "AI Trade Review",
+                    text = if (id) "Ulasan Trade AI" else "AI Trade Review",
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                     maxLines = 1
                 )
@@ -1334,6 +1372,8 @@ private fun ChartPreviewTile(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalTradingColors.current
+    val lang = LocalAppLanguage.current
+    val id = isIndonesian(lang)
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
@@ -1342,7 +1382,7 @@ private fun ChartPreviewTile(
     ) {
         AsyncImage(
             model = request,
-            contentDescription = stringResource(R.string.cd_zoom_chart),
+            contentDescription = if (id) "Ketuk untuk memperbesar screenshot chart" else "Tap to zoom chart screenshot",
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize()
         )
@@ -1394,7 +1434,7 @@ private fun ChartPreviewTile(
                 if (!compact) {
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = "Tap to zoom",
+                        text = if (id) "Ketuk untuk zoom" else "Tap to zoom",
                         style = MaterialTheme.typography.labelMedium,
                         color = colors.textPrimary
                     )

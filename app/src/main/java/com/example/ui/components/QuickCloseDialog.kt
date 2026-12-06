@@ -80,6 +80,10 @@ import com.example.data.TradeSide
 import com.example.data.TradeStatus
 import com.example.domain.RiskCalculator
 import com.example.ui.Formatters
+import com.example.ui.LocalAppLanguage
+import com.example.ui.isIndonesian
+import com.example.ui.str
+import com.example.ui.tradeStatusLabel
 import com.example.ui.theme.LocalTradingColors
 import com.example.ui.theme.MonoTypography
 import java.io.File
@@ -97,6 +101,8 @@ fun QuickCloseTradeDialog(
     onDismiss: () -> Unit
 ) {
     val colors = LocalTradingColors.current
+    val lang = LocalAppLanguage.current
+    val id = isIndonesian(lang)
     val context = LocalContext.current
     val marketType = MarketType.fromString(trade.marketType)
     val side = TradeSide.fromString(trade.side)
@@ -323,7 +329,7 @@ fun QuickCloseTradeDialog(
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Quick Close · ${trade.pair}",
+                            text = if (id) "Tutup Cepat · ${trade.pair}" else "Quick Close · ${trade.pair}",
                             style = MaterialTheme.typography.titleSmall.copy(
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold
@@ -334,9 +340,17 @@ fun QuickCloseTradeDialog(
                         )
                         Text(
                             text = if (partialExits.isNotEmpty()) {
-                                "${remainingPercent.roundToInt()}% Runner · Entry ${Formatters.formatPrice(trade.entryPrice)}"
+                                if (id) {
+                                    "${remainingPercent.roundToInt()}% Sisa Posisi · Entry ${Formatters.formatPrice(trade.entryPrice)}"
+                                } else {
+                                    "${remainingPercent.roundToInt()}% Runner · Entry ${Formatters.formatPrice(trade.entryPrice)}"
+                                }
                             } else {
-                                "Entry ${Formatters.formatPrice(trade.entryPrice)} · Risk ${Formatters.formatUsd(calc.riskAmountDollar)}"
+                                if (id) {
+                                    "Entry ${Formatters.formatPrice(trade.entryPrice)} · Risiko ${Formatters.formatUsd(calc.riskAmountDollar)}"
+                                } else {
+                                    "Entry ${Formatters.formatPrice(trade.entryPrice)} · Risk ${Formatters.formatUsd(calc.riskAmountDollar)}"
+                                }
                             },
                             style = MonoTypography.Tiny,
                             color = colors.textSecondary,
@@ -347,7 +361,7 @@ fun QuickCloseTradeDialog(
                     IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
                         Icon(
                             imageVector = Icons.Default.Close,
-                            contentDescription = "Close",
+                            contentDescription = str("close"),
                             tint = colors.textSecondary,
                             modifier = Modifier.size(18.dp)
                         )
@@ -365,7 +379,11 @@ fun QuickCloseTradeDialog(
                         .padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                        Text("Outcome Status", style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
+                        Text(
+                            if (id) "Status Hasil" else "Outcome Status",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.textSecondary
+                        )
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -374,7 +392,7 @@ fun QuickCloseTradeDialog(
                         ) {
                             closeStatuses.forEach { st ->
                                 FilterPill(
-                                    label = st.label,
+                                    label = tradeStatusLabel(lang, st),
                                     selected = selectedStatus == st,
                                     onClick = {
                                         selectedStatus = st
@@ -422,7 +440,7 @@ fun QuickCloseTradeDialog(
                                     exitPriceText = it
                                     syncFromExitAndFee(it, feeText)
                                 },
-                                label = { Text("Exit Price", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                label = { Text(if (id) "Harga Keluar" else "Exit Price", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(
                                     keyboardType = KeyboardType.Decimal,
@@ -445,7 +463,7 @@ fun QuickCloseTradeDialog(
                                     feeText = it
                                     syncFromExitAndFee(exitPriceText, it)
                                 },
-                                label = { Text("Fee ($)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                label = { Text(if (id) "Biaya ($)" else "Fee ($)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 placeholder = { Text("0.00") },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(
@@ -476,7 +494,7 @@ fun QuickCloseTradeDialog(
                                     pnlDollarText = it
                                     syncFromNetPnl(it)
                                 },
-                                label = { Text("Net PnL ($)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                label = { Text(if (id) "PnL Bersih ($)" else "Net PnL ($)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 placeholder = { Text("0.00") },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(
@@ -504,7 +522,7 @@ fun QuickCloseTradeDialog(
                                     verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
                                     Text(
-                                        text = "Synced Metrics",
+                                        text = if (id) "Metrik Tersinkron" else "Synced Metrics",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = colors.textSecondary,
                                         maxLines = 1
@@ -539,7 +557,11 @@ fun QuickCloseTradeDialog(
                                     .testTag("quick_close_partials_breakdown")
                             ) {
                                 Text(
-                                    text = "Booked Partials: ${Formatters.formatUsd(bookedPartialPnl, true)} · Runner (${remainingPercent.roundToInt()}%): ${Formatters.formatUsd(runnerPnlPreview, true)}",
+                                    text = if (id) {
+                                        "Partial Diamankan: ${Formatters.formatUsd(bookedPartialPnl, true)} · Sisa (${remainingPercent.roundToInt()}%): ${Formatters.formatUsd(runnerPnlPreview, true)}"
+                                    } else {
+                                        "Booked Partials: ${Formatters.formatUsd(bookedPartialPnl, true)} · Runner (${remainingPercent.roundToInt()}%): ${Formatters.formatUsd(runnerPnlPreview, true)}"
+                                    },
                                     style = MonoTypography.Tiny.copy(
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold
@@ -557,7 +579,7 @@ fun QuickCloseTradeDialog(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("Execution Grade", style = MaterialTheme.typography.labelLarge, color = colors.textPrimary)
+                            Text(if (id) "Nilai Eksekusi" else "Execution Grade", style = MaterialTheme.typography.labelLarge, color = colors.textPrimary)
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
@@ -586,8 +608,8 @@ fun QuickCloseTradeDialog(
                         OutlinedTextField(
                             value = lessonLearned,
                             onValueChange = { lessonLearned = it },
-                            label = { Text("Lesson Learned (optional)") },
-                            placeholder = { Text("Key takeaway from this execution...") },
+                            label = { Text(if (id) "Pelajaran (opsional)" else "Lesson Learned (optional)") },
+                            placeholder = { Text(if (id) "Poin penting dari eksekusi ini..." else "Key takeaway from this execution...") },
                             maxLines = 3,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                             keyboardActions = KeyboardActions(
@@ -637,7 +659,7 @@ fun QuickCloseTradeDialog(
                                     }
                                     AsyncImage(
                                         model = thumbReq,
-                                        contentDescription = "Attached after chart thumbnail",
+                                        contentDescription = if (id) "Thumbnail chart sesudah terlampir" else "Attached after chart thumbnail",
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier
                                             .size(28.dp)
@@ -650,7 +672,7 @@ fun QuickCloseTradeDialog(
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Text(
-                                        text = "After Chart Attached",
+                                        text = if (id) "Chart Sesudah Terlampir" else "After Chart Attached",
                                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                                         color = colors.textPrimary,
                                         maxLines = 1,
@@ -665,7 +687,7 @@ fun QuickCloseTradeDialog(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.Close,
-                                            contentDescription = "Remove after chart",
+                                            contentDescription = if (id) "Hapus chart sesudah" else "Remove after chart",
                                             tint = colors.textSecondary,
                                             modifier = Modifier.size(16.dp)
                                         )
@@ -678,7 +700,7 @@ fun QuickCloseTradeDialog(
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Text(
-                                        text = "Attach After Chart (optional)",
+                                        text = if (id) "Lampirkan Chart Sesudah (opsional)" else "Attach After Chart (optional)",
                                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
                                         color = colors.textSecondary,
                                         maxLines = 1,
@@ -710,7 +732,7 @@ fun QuickCloseTradeDialog(
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                         border = BorderStroke(1.dp, colors.border.copy(alpha = 0.65f))
                     ) {
-                        Text("Cancel", color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(str("cancel"), color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Button(
                         onClick = {
@@ -756,7 +778,7 @@ fun QuickCloseTradeDialog(
                             .height(40.dp)
                             .testTag("quick_close_confirm_button")
                     ) {
-                        Text("Confirm", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(if (id) "Konfirmasi" else "Confirm", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }

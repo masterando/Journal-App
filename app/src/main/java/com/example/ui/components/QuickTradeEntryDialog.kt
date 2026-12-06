@@ -1,6 +1,5 @@
 package com.example.ui.components
 
-import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -61,7 +60,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -91,7 +89,11 @@ import com.example.domain.AnalyticsEngine
 import com.example.domain.RiskCalculator
 import com.example.domain.RiskGuardrailsState
 import com.example.ui.Formatters
+import com.example.ui.LocalAppLanguage
 import com.example.ui.LocalPrivacyMode
+import com.example.ui.formatAccountDisplayName
+import com.example.ui.isIndonesian
+import com.example.ui.str
 import com.example.ui.theme.LocalTradingColors
 import com.example.ui.theme.MonoTypography
 import java.util.Locale
@@ -132,6 +134,8 @@ fun QuickTradeEntryDialog(
     onDismiss: () -> Unit
 ) {
     val colors = LocalTradingColors.current
+    val lang = LocalAppLanguage.current
+    val id = isIndonesian(lang)
     val haptics = LocalHapticFeedback.current
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -143,6 +147,12 @@ fun QuickTradeEntryDialog(
     }
     val mainAccountId = mainAccount?.id ?: 1L
     val mainAccountName = mainAccount?.name ?: "Main Account"
+    val formattedMainAccountName = remember(mainAccountName, lang) {
+        formatAccountDisplayName(lang, mainAccountName)
+    }
+    val headerSubtitle = remember(formattedMainAccountName) {
+        "Future · $formattedMainAccountName"
+    }
 
     var selectedSide by remember { mutableStateOf(TradeSide.LONG) }
     var pairText by remember { mutableStateOf("") }
@@ -174,9 +184,15 @@ fun QuickTradeEntryDialog(
         }
     }
 
-    val entryVal = entryPriceText.trim().replace(",", ".").toDoubleOrNull() ?: 0.0
-    val slVal = stopLossText.trim().replace(",", ".").toDoubleOrNull() ?: 0.0
-    val tpVal = takeProfitText.trim().replace(",", ".").toDoubleOrNull() ?: 0.0
+    val entryVal = remember(entryPriceText) {
+        entryPriceText.trim().replace(",", ".").toDoubleOrNull() ?: 0.0
+    }
+    val slVal = remember(stopLossText) {
+        stopLossText.trim().replace(",", ".").toDoubleOrNull() ?: 0.0
+    }
+    val tpVal = remember(takeProfitText) {
+        takeProfitText.trim().replace(",", ".").toDoubleOrNull() ?: 0.0
+    }
 
     val calcResult = remember(
         mainAccountBalance,
@@ -298,14 +314,14 @@ fun QuickTradeEntryDialog(
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = stringResource(R.string.quick_trade_title),
+                        text = "ScalpTrade",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = colors.textPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "Future · $mainAccountName",
+                        text = headerSubtitle,
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
                         color = colors.textSecondary,
                         maxLines = 1,
@@ -324,7 +340,7 @@ fun QuickTradeEntryDialog(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
-                        contentDescription = stringResource(R.string.cd_close),
+                        contentDescription = str("close"),
                         tint = colors.textSecondary,
                         modifier = Modifier.size(20.dp)
                     )
@@ -350,7 +366,7 @@ fun QuickTradeEntryDialog(
                         verticalAlignment = Alignment.Bottom
                     ) {
                         BentoInputField(
-                            label = stringResource(R.string.quick_trade_pair_label),
+                            label = if (id) "Pair Aset *" else "Asset Pair *",
                             value = pairText,
                             onValueChange = { raw ->
                                 pairText = raw.uppercase()
@@ -385,7 +401,7 @@ fun QuickTradeEntryDialog(
                     if (showPairError) {
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "Enter an asset pair",
+                            text = if (id) "Masukkan pair aset" else "Enter an asset pair",
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                             color = colors.loss,
                             maxLines = 1
@@ -447,7 +463,7 @@ fun QuickTradeEntryDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Pre-Scalp Check",
+                            text = if (id) "Cek Pra-Scalp" else "Pre-Scalp Check",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.SemiBold
@@ -463,7 +479,11 @@ fun QuickTradeEntryDialog(
                             }
                         ) {
                             Text(
-                                text = if (allScalpRulesChecked) "$totalScalpRules/$totalScalpRules · Ready" else "$checkedScalpCount/$totalScalpRules",
+                                text = if (allScalpRulesChecked) {
+                                    "$totalScalpRules/$totalScalpRules · ${if (id) "Siap" else "Ready"}"
+                                } else {
+                                    "$checkedScalpCount/$totalScalpRules"
+                                },
                                 style = MonoTypography.Tiny.copy(
                                     fontSize = 10.5.sp,
                                     fontWeight = FontWeight.Bold
@@ -479,14 +499,9 @@ fun QuickTradeEntryDialog(
                     val overlayVisible = allScalpRulesChecked && showCheckDoneOverlay
                     val rulesAlpha by animateFloatAsState(
                         targetValue = if (overlayVisible) 0.42f else 1f,
-                        animationSpec = tween(220),
+                        animationSpec = tween(160),
                         label = "pre_scalp_rules_alpha"
                     )
-                    val blurModifier = if (overlayVisible && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        Modifier.blur(2.5.dp)
-                    } else {
-                        Modifier
-                    }
 
                     val maxRuleLen = remember(effectiveChecklist) {
                         effectiveChecklist.maxOfOrNull { it.length } ?: 0
@@ -512,7 +527,6 @@ fun QuickTradeEntryDialog(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .then(blurModifier)
                                 .graphicsLayer { alpha = rulesAlpha },
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
@@ -563,7 +577,7 @@ fun QuickTradeEntryDialog(
                                     showCheckDoneOverlay = false
                                 },
                                 shape = RoundedCornerShape(14.dp),
-                                color = Color(0x99141417),
+                                color = Color.Black.copy(alpha = 0.72f),
                                 border = BorderStroke(0.8.dp, colors.profit.copy(alpha = 0.55f)),
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -578,13 +592,13 @@ fun QuickTradeEntryDialog(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.CheckCircle,
-                                        contentDescription = "Done",
+                                        contentDescription = if (id) "Selesai" else "Done",
                                         tint = colors.profit,
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Spacer(Modifier.width(6.dp))
                                     Text(
-                                        text = "Done",
+                                        text = if (id) "Selesai" else "Done",
                                         style = MaterialTheme.typography.labelLarge.copy(
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 13.5.sp
@@ -600,7 +614,7 @@ fun QuickTradeEntryDialog(
                 // 3. Entry, Stop Loss & Take Profit Inputs Card
                 TradingCard(contentPadding = PaddingValues(14.dp)) {
                     BentoInputField(
-                        label = stringResource(R.string.quick_trade_entry_label),
+                        label = if (id) "Harga Entry *" else "Entry Price *",
                         value = entryPriceText,
                         onValueChange = { raw ->
                             entryPriceText = raw
@@ -610,7 +624,7 @@ fun QuickTradeEntryDialog(
                         },
                         placeholder = "0.00",
                         isError = showEntryError,
-                        errorText = "Enter a valid entry price",
+                        errorText = if (id) "Masukkan harga entry yang valid" else "Enter a valid entry price",
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Decimal,
                             imeAction = ImeAction.Done
@@ -629,7 +643,7 @@ fun QuickTradeEntryDialog(
                         verticalAlignment = Alignment.Top
                     ) {
                         BentoInputField(
-                            label = stringResource(R.string.scalp_sl_label),
+                            label = "Stop Loss *",
                             value = stopLossText,
                             onValueChange = { raw ->
                                 stopLossText = raw
@@ -639,7 +653,7 @@ fun QuickTradeEntryDialog(
                             },
                             placeholder = "0.00",
                             isError = showSlError,
-                            errorText = "Enter SL price",
+                            errorText = if (id) "Masukkan harga SL" else "Enter SL price",
                             keyboardOptions = KeyboardOptions(
                                 keyboardType = KeyboardType.Decimal,
                                 imeAction = ImeAction.Done
@@ -652,10 +666,10 @@ fun QuickTradeEntryDialog(
                         )
 
                         BentoInputField(
-                            label = stringResource(R.string.scalp_tp_label),
+                            label = "Take Profit",
                             value = takeProfitText,
                             onValueChange = { raw -> takeProfitText = raw },
-                            placeholder = "Optional",
+                            placeholder = if (id) "Opsional" else "Optional",
                             keyboardOptions = KeyboardOptions(
                                 keyboardType = KeyboardType.Decimal,
                                 imeAction = ImeAction.Done
@@ -688,7 +702,7 @@ fun QuickTradeEntryDialog(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.WarningAmber,
-                                    contentDescription = "Validation warning",
+                                    contentDescription = if (id) "Peringatan validasi" else "Validation warning",
                                     tint = colors.loss,
                                     modifier = Modifier.size(15.dp)
                                 )
@@ -706,12 +720,95 @@ fun QuickTradeEntryDialog(
                 }
 
                 // 4. Live 3-Column Auto Risk Sizing Bento Strip
-                val riskPctLabel = AnalyticsEngine.formatLimitNumber(scalpRiskPercent)
-                val levIntLabel = "${scalpLeverage.toInt()}x"
-                val marginSubLabel = if (calcResult.estimatedMarginDollar > 0.0) {
-                    "$riskPctLabel% · $levIntLabel · Margin ${Formatters.formatCompactUsd(calcResult.estimatedMarginDollar, masked = isPrivacyMode)}"
-                } else {
-                    "$riskPctLabel% · $levIntLabel · Bal ${Formatters.formatCompactUsd(mainAccountBalance, masked = isPrivacyMode)}"
+                val displayCurrency = Formatters.displayCurrency
+                val idrRate = Formatters.idrRate
+                val riskPctLabel = remember(scalpRiskPercent) {
+                    AnalyticsEngine.formatLimitNumber(scalpRiskPercent)
+                }
+                val levIntLabel = remember(scalpLeverage) {
+                    "${scalpLeverage.toInt()}x"
+                }
+                val accountBalanceHeaderText = remember(
+                    formattedMainAccountName,
+                    mainAccountBalance,
+                    isPrivacyMode,
+                    displayCurrency,
+                    idrRate
+                ) {
+                    "$formattedMainAccountName · ${Formatters.formatUsd(mainAccountBalance, masked = isPrivacyMode)}"
+                }
+                val marginSubLabel = remember(
+                    calcResult.estimatedMarginDollar,
+                    mainAccountBalance,
+                    riskPctLabel,
+                    levIntLabel,
+                    isPrivacyMode,
+                    id,
+                    displayCurrency,
+                    idrRate
+                ) {
+                    if (calcResult.estimatedMarginDollar > 0.0) {
+                        "$riskPctLabel% · $levIntLabel · Margin ${Formatters.formatCompactUsd(calcResult.estimatedMarginDollar, masked = isPrivacyMode)}"
+                    } else {
+                        "$riskPctLabel% · $levIntLabel · ${if (id) "Saldo" else "Bal"} ${Formatters.formatCompactUsd(mainAccountBalance, masked = isPrivacyMode)}"
+                    }
+                }
+                val positionSizePrimary = remember(
+                    calcResult.positionSizeUsdt,
+                    calcResult.validationWarning,
+                    isPrivacyMode,
+                    displayCurrency,
+                    idrRate
+                ) {
+                    if (calcResult.positionSizeUsdt > 0.0 && calcResult.validationWarning == null) {
+                        Formatters.formatUsd(calcResult.positionSizeUsdt, masked = isPrivacyMode)
+                    } else {
+                        "—"
+                    }
+                }
+                val positionSizeSecondary = remember(
+                    calcResult.positionQtyCoins,
+                    calcResult.validationWarning,
+                    pairBaseLabel,
+                    id
+                ) {
+                    if (calcResult.positionQtyCoins > 0.0 && calcResult.validationWarning == null) {
+                        "${Formatters.formatQty(calcResult.positionQtyCoins)} $pairBaseLabel"
+                    } else {
+                        if (id) "Atur Entry & SL" else "Set Entry & SL"
+                    }
+                }
+                val rrPrimary = remember(
+                    calcResult.riskRewardRatio,
+                    calcResult.validationWarning
+                ) {
+                    if (calcResult.riskRewardRatio > 0.0 && calcResult.validationWarning == null) {
+                        String.format(Locale.US, "1:%.2fR", calcResult.riskRewardRatio)
+                    } else {
+                        "—"
+                    }
+                }
+                val rrSecondary = remember(
+                    calcResult.projectedTpProfitDollar,
+                    calcResult.validationWarning,
+                    isPrivacyMode,
+                    id,
+                    displayCurrency,
+                    idrRate
+                ) {
+                    if (calcResult.projectedTpProfitDollar > 0.0 && calcResult.validationWarning == null) {
+                        Formatters.formatUsd(calcResult.projectedTpProfitDollar, showSign = true, masked = isPrivacyMode)
+                    } else {
+                        if (id) "Tambah TP untuk R:R" else "Add TP for R:R"
+                    }
+                }
+                val riskDollarPrimary = remember(
+                    calcResult.riskAmountDollar,
+                    isPrivacyMode,
+                    displayCurrency,
+                    idrRate
+                ) {
+                    Formatters.formatUsd(calcResult.riskAmountDollar, masked = isPrivacyMode)
                 }
 
                 TradingCard(
@@ -724,7 +821,7 @@ fun QuickTradeEntryDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "LIVE RISK SIZING",
+                            text = if (id) "KALKULASI RISIKO LANGSUNG" else "LIVE RISK SIZING",
                             style = MonoTypography.Tiny.copy(
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
@@ -733,7 +830,7 @@ fun QuickTradeEntryDialog(
                             color = colors.textMuted
                         )
                         Text(
-                            text = "$mainAccountName · ${Formatters.formatUsd(mainAccountBalance, masked = isPrivacyMode)}",
+                            text = accountBalanceHeaderText,
                             style = MonoTypography.Tiny.copy(fontSize = 10.5.sp),
                             color = colors.textSecondary,
                             maxLines = 1,
@@ -749,32 +846,16 @@ fun QuickTradeEntryDialog(
                         verticalAlignment = Alignment.Top
                     ) {
                         ScalpCalcMetricCell(
-                            label = "Position Size",
-                            primary = if (calcResult.positionSizeUsdt > 0.0 && calcResult.validationWarning == null) {
-                                Formatters.formatUsd(calcResult.positionSizeUsdt, masked = isPrivacyMode)
-                            } else {
-                                "—"
-                            },
-                            secondary = if (calcResult.positionQtyCoins > 0.0 && calcResult.validationWarning == null) {
-                                "${Formatters.formatQty(calcResult.positionQtyCoins)} $pairBaseLabel"
-                            } else {
-                                "Set Entry & SL"
-                            },
+                            label = if (id) "Ukuran Posisi" else "Position Size",
+                            primary = positionSizePrimary,
+                            secondary = positionSizeSecondary,
                             modifier = Modifier.weight(1f)
                         )
 
                         ScalpCalcMetricCell(
                             label = "Est. R:R",
-                            primary = if (calcResult.riskRewardRatio > 0.0 && calcResult.validationWarning == null) {
-                                String.format(Locale.US, "1:%.2fR", calcResult.riskRewardRatio)
-                            } else {
-                                "—"
-                            },
-                            secondary = if (calcResult.projectedTpProfitDollar > 0.0 && calcResult.validationWarning == null) {
-                                Formatters.formatUsd(calcResult.projectedTpProfitDollar, showSign = true, masked = isPrivacyMode)
-                            } else {
-                                "Add TP for R:R"
-                            },
+                            primary = rrPrimary,
+                            secondary = rrSecondary,
                             primaryColor = if (calcResult.riskRewardRatio >= 1.5 && calcResult.validationWarning == null) {
                                 colors.profit
                             } else {
@@ -789,8 +870,8 @@ fun QuickTradeEntryDialog(
                         )
 
                         ScalpCalcMetricCell(
-                            label = "Risk ($)",
-                            primary = Formatters.formatUsd(calcResult.riskAmountDollar, masked = isPrivacyMode),
+                            label = if (id) "Risiko ($)" else "Risk ($)",
+                            primary = riskDollarPrimary,
                             secondary = marginSubLabel,
                             primaryColor = colors.loss,
                             secondaryColor = colors.textSecondary,
@@ -861,7 +942,7 @@ fun QuickTradeEntryDialog(
                     border = BorderStroke(1.dp, colors.border.copy(alpha = 0.7f))
                 ) {
                     Text(
-                        text = "Cancel",
+                        text = str("cancel"),
                         color = colors.textPrimary,
                         style = MaterialTheme.typography.labelLarge,
                         maxLines = 1
@@ -889,7 +970,7 @@ fun QuickTradeEntryDialog(
                     )
                     Spacer(Modifier.width(4.dp))
                     Text(
-                        text = stringResource(R.string.scalp_log_action),
+                        text = if (id) "Catat Scalp" else "Log Scalp",
                         fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.labelLarge,
                         maxLines = 1

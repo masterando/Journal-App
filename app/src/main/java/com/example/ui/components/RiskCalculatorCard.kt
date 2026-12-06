@@ -60,6 +60,8 @@ import com.example.data.TradeSide
 import com.example.data.TradeStatus
 import com.example.domain.RiskCalculationResult
 import com.example.ui.Formatters
+import com.example.ui.LocalAppLanguage
+import com.example.ui.isIndonesian
 import com.example.ui.theme.LocalTradingColors
 import com.example.ui.theme.MonoTypography
 import java.util.Locale
@@ -87,6 +89,8 @@ fun RiskCalculatorCard(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalTradingColors.current
+    val lang = LocalAppLanguage.current
+    val id = isIndonesian(lang)
     val isFuture = marketType == MarketType.FUTURE
     val metricAnimSpec = tween<Float>(durationMillis = 250, easing = FastOutSlowInEasing)
 
@@ -149,7 +153,7 @@ fun RiskCalculatorCard(
     ) {
         // Clean Section Header
         Text(
-            text = "Risk & Position Sizing",
+            text = if (id) "Risiko & Ukuran Posisi" else "Risk & Position Sizing",
             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
             color = colors.textPrimary,
             maxLines = 1,
@@ -177,7 +181,7 @@ fun RiskCalculatorCard(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             BentoInputField(
-                label = "Balance ($)",
+                label = if (id) "Saldo ($)" else "Balance ($)",
                 value = balanceText,
                 onValueChange = onBalanceChange,
                 placeholder = "10000",
@@ -187,7 +191,7 @@ fun RiskCalculatorCard(
                 fieldModifier = Modifier.testTag("calc_balance_input")
             )
             BentoInputField(
-                label = "Risk (%)",
+                label = if (id) "Risiko (%)" else "Risk (%)",
                 value = riskPercentText,
                 onValueChange = onRiskPercentChange,
                 placeholder = "1.0",
@@ -208,7 +212,7 @@ fun RiskCalculatorCard(
             ) {
                 Column(modifier = Modifier.weight(1.25f)) {
                     Text(
-                        text = "Side",
+                        text = if (id) "Arah" else "Side",
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium
@@ -355,7 +359,7 @@ fun RiskCalculatorCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     CompactSummaryMetric(
-                        label = "Risk ($)",
+                        label = if (id) "Risiko ($)" else "Risk ($)",
                         value = Formatters.formatUsd(displayRiskAmount),
                         subValue = "SL ${Formatters.formatPercent(calcResult.slDistancePercent)}",
                         valueColor = colors.textPrimary,
@@ -368,7 +372,7 @@ fun RiskCalculatorCard(
                         "${Formatters.formatQty(calcResult.positionQtyCoins)} qty"
                     }
                     CompactSummaryMetric(
-                        label = "Pos. Size",
+                        label = if (id) "Ukuran Pos." else "Pos. Size",
                         value = if (displayPositionSize > 0.0) Formatters.formatCompactUsd(displayPositionSize) else "—",
                         subValue = posSubValue,
                         valueColor = if (displayPositionSize > 0.0) colors.textPrimary else colors.textMuted,
@@ -387,12 +391,12 @@ fun RiskCalculatorCard(
                         else -> colors.textMuted
                     }
                     val rrSubValue = when {
-                        calcResult.riskRewardRatio >= 3.0 -> "Optimal"
+                        calcResult.riskRewardRatio >= 3.0 -> if (id) "Optimal" else "Optimal"
                         calcResult.riskRewardRatio > 0.0 -> "< 1:3"
                         else -> if (isFuture) "${leverageText.trim().ifBlank { "1" }}x lev" else "Spot 1x"
                     }
                     CompactSummaryMetric(
-                        label = "Est. R:R",
+                        label = if (id) "Est. R:R" else "Est. R:R",
                         value = rrValue,
                         subValue = rrSubValue,
                         valueColor = rrColor,
@@ -479,9 +483,17 @@ fun RiskCalculatorCard(
                 )
                 Spacer(Modifier.width(8.dp))
                 val label = if (status == TradeStatus.TP) {
-                    "Auto-Fill TP (${Formatters.formatUsd(calcResult.projectedTpProfitDollar, true)} · +${String.format(Locale.US, "%.2f", calcResult.riskRewardRatio)}R)"
+                    if (id) {
+                        "Isi Otomatis TP (${Formatters.formatUsd(calcResult.projectedTpProfitDollar, true)} · +${String.format(Locale.US, "%.2f", calcResult.riskRewardRatio)}R)"
+                    } else {
+                        "Auto-Fill TP (${Formatters.formatUsd(calcResult.projectedTpProfitDollar, true)} · +${String.format(Locale.US, "%.2f", calcResult.riskRewardRatio)}R)"
+                    }
                 } else {
-                    "Auto-Fill SL (${Formatters.formatUsd(calcResult.projectedSlLossDollar)} · -1.00R)"
+                    if (id) {
+                        "Isi Otomatis SL (${Formatters.formatUsd(calcResult.projectedSlLossDollar)} · -1.00R)"
+                    } else {
+                        "Auto-Fill SL (${Formatters.formatUsd(calcResult.projectedSlLossDollar)} · -1.00R)"
+                    }
                 }
                 Text(
                     text = label,

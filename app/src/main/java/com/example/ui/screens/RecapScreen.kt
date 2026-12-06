@@ -88,8 +88,16 @@ import com.example.domain.SummaryMetrics
 import com.example.ui.AiReviewUiState
 import com.example.ui.Formatters
 import com.example.ui.JournalViewModel
+import com.example.ui.LocalAppLanguage
 import com.example.ui.LocalPrivacyMode
 import com.example.ui.RecapFilterState
+import com.example.ui.datePresetLabel
+import com.example.ui.formatAccountDisplayName
+import com.example.ui.marketFilterLabel
+import com.example.ui.str
+import com.example.ui.strFmt
+import com.example.ui.tr
+import com.example.ui.trFmt
 import com.example.ui.components.AccountBalanceChartCard
 import com.example.ui.components.CompactDropdownItem
 import com.example.ui.components.CompactDropdownMenu
@@ -127,6 +135,12 @@ fun RecapScreen(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalTradingColors.current
+    val lang = LocalAppLanguage.current
+    val memoizedAnalytics = remember(analytics) { analytics }
+    val memoizedTrades = remember(allTrades) { allTrades }
+    val memoizedAccounts = remember(accounts) { accounts }
+    val memoizedMtmByTradeId = remember(mtmUpdatesByTradeId) { mtmUpdatesByTradeId }
+
     var showFiltersExpanded by remember { mutableStateOf(false) }
     var accountMenuExpanded by remember { mutableStateOf(false) }
     var marketMenuExpanded by remember { mutableStateOf(false) }
@@ -140,9 +154,16 @@ fun RecapScreen(
     var calYear by remember { mutableIntStateOf(nowCal.get(Calendar.YEAR)) }
     var calMonth by remember { mutableIntStateOf(nowCal.get(Calendar.MONTH)) }
 
-    val heatmapCells = remember(allTrades, filter.accountId, filter.marketFilter, filter.selectedTags, calYear, calMonth) {
+    val heatmapCells = remember(
+        memoizedTrades,
+        filter.accountId,
+        filter.marketFilter,
+        filter.selectedTags,
+        calYear,
+        calMonth
+    ) {
         AnalyticsEngine.computeCalendarHeatmap(
-            trades = allTrades,
+            trades = memoizedTrades,
             selectedAccountId = filter.accountId,
             marketFilter = filter.marketFilter,
             year = calYear,
@@ -151,9 +172,9 @@ fun RecapScreen(
         )
     }
 
-    val filteredClosedTrades = remember(allTrades, accounts, filter) {
+    val filteredClosedTrades = remember(memoizedTrades, memoizedAccounts, filter) {
         val scopedAccountIds = if (filter.accountId == null) {
-            accounts.map { it.id }.toSet()
+            memoizedAccounts.map { it.id }.toSet()
         } else {
             setOf(filter.accountId)
         }
@@ -162,7 +183,7 @@ fun RecapScreen(
             filter.customStartMillis,
             filter.customEndMillis
         )
-        allTrades.filter { t ->
+        memoizedTrades.filter { t ->
             t.status != TradeStatus.RUN.name &&
                 t.accountId in scopedAccountIds &&
                 when (filter.marketFilter) {
@@ -188,21 +209,32 @@ fun RecapScreen(
         list
     }
 
-    fun toggleTagFilter(tag: String) {
-        onUpdateFilter { current ->
-            val existing = current.selectedTags.firstOrNull { it.equals(tag, ignoreCase = true) }
-            val nextTags = if (existing != null) {
-                current.selectedTags - existing
-            } else {
-                current.selectedTags + tag
+    val toggleTagFilter = remember(onUpdateFilter) {
+        { tag: String ->
+            onUpdateFilter { current ->
+                val existing = current.selectedTags.firstOrNull { it.equals(tag, ignoreCase = true) }
+                val nextTags = if (existing != null) {
+                    current.selectedTags - existing
+                } else {
+                    current.selectedTags + tag
+                }
+                current.copy(selectedTags = nextTags)
             }
-            current.copy(selectedTags = nextTags)
         }
     }
 
-    val sectionTabs = remember { listOf("Overview", "Analytics", "Psychology") }
-    val selectedAccountName = remember(filter.accountId, accounts) {
-        filter.accountId?.let { id -> accounts.firstOrNull { it.id == id }?.name } ?: "All Accounts"
+    val sectionTabs = remember(lang) {
+        listOf(
+            tr(lang, "recap_overview"),
+            tr(lang, "recap_analytics"),
+            tr(lang, "recap_psychology")
+        )
+    }
+    val accountDisplayNamesById = remember(memoizedAccounts, lang) {
+        memoizedAccounts.associate { it.id to formatAccountDisplayName(lang, it.name) }
+    }
+    val selectedAccountName = remember(filter.accountId, accountDisplayNamesById, lang) {
+        filter.accountId?.let { id -> accountDisplayNamesById[id] } ?: tr(lang, "all_accounts")
     }
 
     val activeFilterCount = remember(filter) {
@@ -213,32 +245,34 @@ fun RecapScreen(
     }
     val hasActiveFilters = activeFilterCount > 0
 
-    val activeFilterSummary = remember(filter, selectedAccountName) {
+    val activeFilterSummary = remember(filter, selectedAccountName, lang) {
         buildList {
             if (filter.accountId != null) add(selectedAccountName)
-            if (filter.marketFilter != MarketFilter.ALL) add(filter.marketFilter.label)
-            if (filter.datePreset != DateRangePreset.ALL_TIME) add(filter.datePreset.label)
+            if (filter.marketFilter != MarketFilter.ALL) add(marketFilterLabel(lang, filter.marketFilter))
+            if (filter.datePreset != DateRangePreset.ALL_TIME) add(datePresetLabel(lang, filter.datePreset))
             if (filter.selectedTags.isNotEmpty()) {
                 val tagText = if (filter.selectedTags.size == 1) {
                     "#${filter.selectedTags.first()}"
                 } else {
-                    "${filter.selectedTags.size} tags"
+                    "${filter.selectedTags.size} ${tr(lang, "tags").lowercase(Locale.US)}"
                 }
                 add(tagText)
             }
         }.joinToString(" · ")
     }
 
-    fun resetAllFilters() {
-        onUpdateFilter {
-            it.copy(
-                accountId = null,
-                marketFilter = MarketFilter.ALL,
-                datePreset = DateRangePreset.ALL_TIME,
-                customStartMillis = null,
-                customEndMillis = null,
-                selectedTags = emptySet()
-            )
+    val resetAllFilters = remember(onUpdateFilter) {
+        {
+            onUpdateFilter {
+                it.copy(
+                    accountId = null,
+                    marketFilter = MarketFilter.ALL,
+                    datePreset = DateRangePreset.ALL_TIME,
+                    customStartMillis = null,
+                    customEndMillis = null,
+                    selectedTags = emptySet()
+                )
+            }
         }
     }
 
@@ -334,7 +368,7 @@ fun RecapScreen(
                             modifier = Modifier.weight(1f)
                         )
                         Text(
-                            text = "Reset",
+                            text = str("reset"),
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = colors.textPrimary,
                             modifier = Modifier
@@ -373,13 +407,13 @@ fun RecapScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = "FILTERS",
+                                    text = str("filters"),
                                     style = MonoTypography.Tiny.copy(fontWeight = FontWeight.Bold),
                                     color = colors.textMuted
                                 )
                                 if (hasActiveFilters) {
                                     Text(
-                                        text = "Reset All",
+                                        text = str("reset_all"),
                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                         color = colors.textPrimary,
                                         modifier = Modifier
@@ -444,16 +478,16 @@ fun RecapScreen(
                                     matchExactWidth = true
                                 ) {
                                     CompactDropdownItem(
-                                        label = "All Accounts",
+                                        label = str("all_accounts"),
                                         selected = filter.accountId == null,
                                         onClick = {
                                             onUpdateFilter { it.copy(accountId = null) }
                                             accountMenuExpanded = false
                                         }
                                     )
-                                    accounts.forEach { acc ->
+                                    memoizedAccounts.forEach { acc ->
                                         CompactDropdownItem(
-                                            label = acc.name,
+                                            label = accountDisplayNamesById[acc.id] ?: acc.name,
                                             selected = filter.accountId == acc.id,
                                             onClick = {
                                                 onUpdateFilter { it.copy(accountId = acc.id) }
@@ -474,7 +508,7 @@ fun RecapScreen(
                                 val marketActive = filter.marketFilter != MarketFilter.ALL
                                 Box(modifier = Modifier.weight(1f)) {
                                     CompactFilterDropdownPill(
-                                        label = filter.marketFilter.label,
+                                        label = marketFilterLabel(lang, filter.marketFilter),
                                         highlighted = marketActive,
                                         onClick = { marketMenuExpanded = true },
                                         modifier = Modifier
@@ -488,7 +522,7 @@ fun RecapScreen(
                                     ) {
                                         MarketFilter.entries.forEach { mf ->
                                             CompactDropdownItem(
-                                                label = mf.label,
+                                                label = marketFilterLabel(lang, mf),
                                                 selected = filter.marketFilter == mf,
                                                 onClick = {
                                                     onUpdateFilter { it.copy(marketFilter = mf) }
@@ -503,7 +537,7 @@ fun RecapScreen(
                                 val dateActive = filter.datePreset != DateRangePreset.ALL_TIME
                                 Box(modifier = Modifier.weight(1f)) {
                                     CompactFilterDropdownPill(
-                                        label = filter.datePreset.label,
+                                        label = datePresetLabel(lang, filter.datePreset),
                                         highlighted = dateActive,
                                         onClick = { dateMenuExpanded = true },
                                         modifier = Modifier
@@ -517,7 +551,7 @@ fun RecapScreen(
                                     ) {
                                         DateRangePreset.entries.forEach { preset ->
                                             CompactDropdownItem(
-                                                label = preset.label,
+                                                label = datePresetLabel(lang, preset),
                                                 selected = filter.datePreset == preset,
                                                 onClick = {
                                                     onUpdateFilter {
@@ -542,9 +576,9 @@ fun RecapScreen(
                                 // Pill 3 — Custom Tags Multi-Select Dropdown
                                 val tagsActive = filter.selectedTags.isNotEmpty()
                                 val tagsLabel = when (filter.selectedTags.size) {
-                                    0 -> "Tags"
+                                    0 -> str("tags")
                                     1 -> "#${filter.selectedTags.first()}"
-                                    else -> "Tags (${filter.selectedTags.size})"
+                                    else -> "${str("tags")} (${filter.selectedTags.size})"
                                 }
                                 Box(modifier = Modifier.weight(1f)) {
                                     CompactFilterDropdownPill(
@@ -562,7 +596,7 @@ fun RecapScreen(
                                         anchorWidthDp = with(density) { tagsAnchorWidthPx.toDp() }
                                     ) {
                                         CompactDropdownItem(
-                                            label = "All Tags",
+                                            label = str("all_tags"),
                                             selected = !tagsActive,
                                             onClick = {
                                                 onUpdateFilter { it.copy(selectedTags = emptySet()) }
@@ -573,7 +607,7 @@ fun RecapScreen(
                                         HorizontalDivider(color = colors.border, thickness = 0.6.dp)
                                         if (mergedTagOptions.isEmpty()) {
                                             CompactDropdownItem(
-                                                label = "No tags yet",
+                                                label = str("no_tags_yet"),
                                                 selected = false,
                                                 enabled = false,
                                                 onClick = {}
@@ -604,14 +638,14 @@ fun RecapScreen(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     DateRangeChip(
-                                        label = "Start Date",
-                                        value = filter.customStartMillis?.let { Formatters.formatShortDate(it) } ?: "Select",
+                                        label = str("start_date"),
+                                        value = filter.customStartMillis?.let { Formatters.formatShortDate(it) } ?: str("select"),
                                         onClick = { showStartDatePicker = true },
                                         modifier = Modifier.weight(1f)
                                     )
                                     DateRangeChip(
-                                        label = "End Date",
-                                        value = filter.customEndMillis?.let { Formatters.formatShortDate(it) } ?: "Select",
+                                        label = str("end_date"),
+                                        value = filter.customEndMillis?.let { Formatters.formatShortDate(it) } ?: str("select"),
                                         onClick = { showEndDatePicker = true },
                                         modifier = Modifier.weight(1f)
                                     )
@@ -626,7 +660,7 @@ fun RecapScreen(
         item(key = "recap_section_content", contentType = "recap_section_content") {
             Crossfade(
                 targetState = selectedSectionTab,
-                animationSpec = tween(durationMillis = 160),
+                animationSpec = tween(durationMillis = 140),
                 label = "recap_section_crossfade"
             ) { tab ->
                 Column(
@@ -637,40 +671,40 @@ fun RecapScreen(
                         0 -> {
                             // OVERVIEW: Hero Bento Summary + 2x2 Bento Tile Grid, Equity Curve (with AI Coach trigger), Statistics
                             RecapSummaryCard(
-                                summary = analytics.summary,
-                                stats = analytics.statistics,
+                                summary = memoizedAnalytics.summary,
+                                stats = memoizedAnalytics.statistics,
                                 selectedTags = filter.selectedTags
                             )
 
                             AccountBalanceChartCard(
-                                points = analytics.equityCurve,
+                                points = memoizedAnalytics.equityCurve,
                                 onOpenAiCoach = onOpenAiCoach,
                                 isAiLoading = portfolioAiReviewState is AiReviewUiState.Loading
                             )
 
-                            StatisticsTwoColumnCard(stats = analytics.statistics)
+                            StatisticsTwoColumnCard(stats = memoizedAnalytics.statistics)
                         }
 
                         1 -> {
                             // ANALYTICS: Monthly Gain vs Loss, Strategy Breakdown, Custom Tag Breakdown, Pair Donut, Session Performance
                             GainLossGroupedBarChartCard(
-                                data = analytics.monthlyGainLoss,
+                                data = memoizedAnalytics.monthlyGainLoss,
                                 closedTrades = filteredClosedTrades,
-                                mtmUpdatesByTradeId = mtmUpdatesByTradeId
+                                mtmUpdatesByTradeId = memoizedMtmByTradeId
                             )
 
-                            StrategyBreakdownChartCard(strategies = analytics.strategyBreakdown)
+                            StrategyBreakdownChartCard(strategies = memoizedAnalytics.strategyBreakdown)
 
                             TagBreakdownChartCard(
-                                tags = analytics.tagBreakdown,
+                                tags = memoizedAnalytics.tagBreakdown,
                                 selectedTags = filter.selectedTags,
-                                onToggleTag = ::toggleTagFilter
+                                onToggleTag = toggleTagFilter
                             )
 
-                            PairBreakdownDonutChartCard(pairs = analytics.pairBreakdown)
+                            PairBreakdownDonutChartCard(pairs = memoizedAnalytics.pairBreakdown)
 
                             SessionPerformanceChartCard(
-                                sessions = analytics.sessionPerformanceStats,
+                                sessions = memoizedAnalytics.sessionPerformanceStats,
                                 closedTrades = filteredClosedTrades,
                                 sessionTimezone = sessionTimezone
                             )
@@ -679,8 +713,8 @@ fun RecapScreen(
                         else -> {
                             // PSYCHOLOGY: Discipline & Psychology Breakdown, Execution Grade vs. PnL, Monthly PnL Calendar Heatmap
                             DisciplinePsychologyChartCard(
-                                ruleStats = analytics.ruleDisciplineStats,
-                                emotionStats = analytics.emotionBeforeStats
+                                ruleStats = memoizedAnalytics.ruleDisciplineStats,
+                                emotionStats = memoizedAnalytics.emotionBeforeStats
                             )
 
                             ExecutionGradePnlChartCard(
@@ -743,6 +777,9 @@ private fun RecapSummaryCard(
 ) {
     val colors = LocalTradingColors.current
     val isPrivacyMode = LocalPrivacyMode.current
+    val displayCurrency = Formatters.displayCurrency
+    val idrRate = Formatters.idrRate
+    val lang = LocalAppLanguage.current
     val gainColor = if (summary.totalGainLoss >= 0) colors.profit else colors.loss
 
     val animatedEndingBalance by animateFloatAsState(
@@ -755,18 +792,77 @@ private fun RecapSummaryCard(
         animationSpec = tween(durationMillis = 450, easing = FastOutSlowInEasing),
         label = "recap_total_gain_loss_roll"
     )
-    val displayEndingBalance = if (animatedEndingBalance == summary.endingBalance.toFloat()) {
-        summary.endingBalance
-    } else {
-        animatedEndingBalance.toDouble()
+    val isEndingSettled = animatedEndingBalance == summary.endingBalance.toFloat()
+    val isGainLossSettled = animatedTotalGainLoss == summary.totalGainLoss.toFloat()
+
+    val settledEndingBalanceText = remember(summary.endingBalance, displayCurrency, idrRate, isPrivacyMode) {
+        Formatters.formatUsd(summary.endingBalance, masked = isPrivacyMode)
     }
-    val displayTotalGainLoss = if (animatedTotalGainLoss == summary.totalGainLoss.toFloat()) {
-        summary.totalGainLoss
+    val settledGainLossText = remember(summary.totalGainLoss, displayCurrency, idrRate, isPrivacyMode) {
+        Formatters.formatCompactKpiMoney(
+            usdAmount = summary.totalGainLoss,
+            displayCurrency = displayCurrency,
+            signed = true,
+            masked = isPrivacyMode
+        )
+    }
+    val endingBalanceText = if (isEndingSettled) {
+        settledEndingBalanceText
     } else {
-        animatedTotalGainLoss.toDouble()
+        Formatters.formatUsd(animatedEndingBalance.toDouble(), masked = isPrivacyMode)
+    }
+    val gainLossText = if (isGainLossSettled) {
+        settledGainLossText
+    } else {
+        Formatters.formatCompactKpiMoney(
+            usdAmount = animatedTotalGainLoss.toDouble(),
+            displayCurrency = displayCurrency,
+            signed = true,
+            masked = isPrivacyMode
+        )
     }
 
-    val pfText = if (stats.profitFactor.isInfinite()) "∞" else String.format(Locale.US, "%.2f", stats.profitFactor)
+    val percentChangeText = remember(summary.percentChange) {
+        Formatters.formatPercent(summary.percentChange, showSign = true)
+    }
+    val filteredTagsText = remember(selectedTags, lang) {
+        if (selectedTags.isNotEmpty()) {
+            trFmt(lang, "filtered_fmt", selectedTags.joinToString(", ") { "#$it" })
+        } else {
+            ""
+        }
+    }
+    val depositText = remember(summary.totalDeposit, displayCurrency, idrRate, isPrivacyMode, lang) {
+        "${tr(lang, "dep")} ${Formatters.formatCompactUsd(summary.totalDeposit, masked = isPrivacyMode)}"
+    }
+    val withdrawalText = remember(summary.totalWithdrawal, displayCurrency, idrRate, isPrivacyMode, lang) {
+        "${tr(lang, "wd")} ${Formatters.formatCompactUsd(summary.totalWithdrawal, masked = isPrivacyMode)}"
+    }
+    val startingBalanceText = remember(summary.startingBalance, displayCurrency, idrRate, isPrivacyMode) {
+        Formatters.formatCompactKpiMoney(
+            usdAmount = summary.startingBalance,
+            displayCurrency = displayCurrency,
+            signed = false,
+            masked = isPrivacyMode
+        )
+    }
+    val totalTradesSubtitle = remember(stats.totalTrades, lang) {
+        trFmt(lang, "total_trades_fmt", stats.totalTrades)
+    }
+    val winRateText = remember(stats.winRatePercent) {
+        String.format(Locale.US, "%.1f%%", stats.winRatePercent)
+    }
+    val winLossSubtitle = remember(stats.wins, stats.losses, stats.breakevens, lang) {
+        val winCode = tr(lang, "win_short")
+        val lossCode = tr(lang, "loss_short")
+        "${stats.wins}$winCode · ${stats.losses}$lossCode · ${stats.breakevens}BE"
+    }
+    val pfText = remember(stats.profitFactor) {
+        if (stats.profitFactor.isInfinite()) "∞" else String.format(Locale.US, "%.2f", stats.profitFactor)
+    }
+    val expectancySubText = remember(stats.expectancyR) {
+        "Exp ${Formatters.formatR(stats.expectancyR)}"
+    }
     val pfColor = when {
         stats.profitFactor.isInfinite() || stats.profitFactor >= 1.5 -> colors.profit
         stats.profitFactor >= 1.0 -> colors.gold
@@ -796,7 +892,7 @@ private fun RecapSummaryCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (selectedTags.isNotEmpty()) "TAG-FILTERED BALANCE" else "ENDING BALANCE",
+                        text = if (selectedTags.isNotEmpty()) str("tag_filtered_balance") else str("ending_balance"),
                         style = MonoTypography.Tiny.copy(
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
@@ -809,7 +905,7 @@ private fun RecapSummaryCard(
                         color = if (summary.percentChange >= 0) colors.profitContainer else colors.lossContainer
                     ) {
                         Text(
-                            text = Formatters.formatPercent(summary.percentChange, showSign = true),
+                            text = percentChangeText,
                             style = MonoTypography.Small.copy(fontWeight = FontWeight.Bold),
                             color = gainColor,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -837,7 +933,7 @@ private fun RecapSummaryCard(
                                 modifier = Modifier.size(12.dp)
                             )
                             Text(
-                                text = "Filtered: ${selectedTags.joinToString(", ") { "#$it" }}",
+                                text = filteredTagsText,
                                 style = MonoTypography.Tiny.copy(fontWeight = FontWeight.SemiBold),
                                 color = colors.gold,
                                 maxLines = 1,
@@ -850,7 +946,7 @@ private fun RecapSummaryCard(
                 Spacer(Modifier.height(8.dp))
 
                 Text(
-                    text = Formatters.formatUsd(displayEndingBalance, masked = isPrivacyMode),
+                    text = endingBalanceText,
                     style = MonoTypography.Large.copy(fontSize = 31.sp, fontWeight = FontWeight.Bold),
                     color = colors.textPrimary,
                     maxLines = 1,
@@ -864,13 +960,13 @@ private fun RecapSummaryCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Dep ${Formatters.formatCompactUsd(summary.totalDeposit, masked = isPrivacyMode)}",
+                            text = depositText,
                             style = MonoTypography.Tiny.copy(fontWeight = FontWeight.Medium),
                             color = colors.profit
                         )
                         Text("·", style = MonoTypography.Tiny, color = colors.textMuted)
                         Text(
-                            text = "Wd ${Formatters.formatCompactUsd(summary.totalWithdrawal, masked = isPrivacyMode)}",
+                            text = withdrawalText,
                             style = MonoTypography.Tiny.copy(fontWeight = FontWeight.Medium),
                             color = colors.loss
                         )
@@ -890,10 +986,10 @@ private fun RecapSummaryCard(
                     .height(IntrinsicSize.Min)
             ) {
                 RecapBentoMetricTile(
-                    label = "STARTING BALANCE",
-                    value = Formatters.formatUsd(summary.startingBalance, masked = isPrivacyMode),
+                    label = str("starting_balance"),
+                    value = startingBalanceText,
                     valueColor = colors.textPrimary,
-                    subtitle = "${stats.totalTrades} total trades",
+                    subtitle = totalTradesSubtitle,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
@@ -904,10 +1000,10 @@ private fun RecapSummaryCard(
                     color = gridDividerColor
                 )
                 RecapBentoMetricTile(
-                    label = "TOTAL GAIN / LOSS",
-                    value = Formatters.formatUsd(displayTotalGainLoss, showSign = true, masked = isPrivacyMode),
+                    label = str("total_gain_loss"),
+                    value = gainLossText,
                     valueColor = gainColor,
-                    subtitle = Formatters.formatPercent(summary.percentChange, showSign = true),
+                    subtitle = percentChangeText,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
@@ -926,10 +1022,10 @@ private fun RecapSummaryCard(
                     .height(IntrinsicSize.Min)
             ) {
                 RecapBentoMetricTile(
-                    label = "WIN RATE",
-                    value = String.format(Locale.US, "%.1f%%", stats.winRatePercent),
+                    label = str("win_rate"),
+                    value = winRateText,
                     valueColor = winRateColor,
-                    subtitle = "${stats.wins}W · ${stats.losses}L · ${stats.breakevens}BE",
+                    subtitle = winLossSubtitle,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
@@ -940,10 +1036,10 @@ private fun RecapSummaryCard(
                     color = gridDividerColor
                 )
                 RecapBentoMetricTile(
-                    label = "PROFIT FACTOR",
+                    label = str("profit_factor"),
                     value = pfText,
                     valueColor = pfColor,
-                    subtitle = "Exp ${Formatters.formatR(stats.expectancyR)}",
+                    subtitle = expectancySubText,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
@@ -1096,6 +1192,9 @@ private fun DateRangeChip(
 private fun StatisticsTwoColumnCard(stats: DetailedStatistics) {
     val colors = LocalTradingColors.current
     val isPrivacyMode = LocalPrivacyMode.current
+    val displayCurrency = Formatters.displayCurrency
+    val idrRate = Formatters.idrRate
+    val lang = LocalAppLanguage.current
 
     val animProgress = remember(stats) { Animatable(0f) }
     LaunchedEffect(stats) {
@@ -1105,10 +1204,42 @@ private fun StatisticsTwoColumnCard(stats: DetailedStatistics) {
         )
     }
 
-    val rrBadgeText = when {
-        stats.avgRiskRewardRealized.isInfinite() -> "R:R 1:∞"
-        else -> "R:R 1:${String.format(Locale.US, "%.2f", stats.avgRiskRewardRealized)}"
+    val rrBadgeText = remember(stats.avgRiskRewardRealized) {
+        when {
+            stats.avgRiskRewardRealized.isInfinite() -> "R:R 1:∞"
+            else -> "R:R 1:${String.format(Locale.US, "%.2f", stats.avgRiskRewardRealized)}"
+        }
     }
+    val tradesOpenBadgeText = remember(stats.totalTrades, stats.openTrades, lang) {
+        trFmt(lang, "trades_open_fmt", stats.totalTrades, stats.openTrades)
+    }
+    val outcomeSegments = remember(stats.wins, stats.breakevens, stats.losses, colors.profit, colors.textMuted, colors.loss) {
+        buildList {
+            if (stats.wins > 0) add(stats.wins to colors.profit)
+            if (stats.breakevens > 0) add(stats.breakevens to colors.textMuted)
+            if (stats.losses > 0) add(stats.losses to colors.loss)
+        }
+    }
+    val totalClosedOutcomes = remember(stats.wins, stats.breakevens, stats.losses) {
+        stats.wins + stats.breakevens + stats.losses
+    }
+    val winsCounterText = remember(stats.wins, lang) { "${stats.wins} ${tr(lang, "wins")}" }
+    val bepCounterText = remember(stats.breakevens, lang) { "${stats.breakevens} ${tr(lang, "bep_label")}" }
+    val lossesCounterText = remember(stats.losses, lang) { "${stats.losses} ${tr(lang, "losses")}" }
+
+    val avgWinText = remember(stats.avgWin, displayCurrency, idrRate, isPrivacyMode) {
+        Formatters.formatUsd(stats.avgWin, showSign = true, masked = isPrivacyMode)
+    }
+    val avgLossText = remember(stats.avgLoss, displayCurrency, idrRate, isPrivacyMode) {
+        Formatters.formatUsd(stats.avgLoss, masked = isPrivacyMode)
+    }
+    val largestWinText = remember(stats.largestWin, displayCurrency, idrRate, isPrivacyMode) {
+        Formatters.formatUsd(stats.largestWin, showSign = true, masked = isPrivacyMode)
+    }
+    val largestLossText = remember(stats.largestLoss, displayCurrency, idrRate, isPrivacyMode) {
+        Formatters.formatUsd(stats.largestLoss, masked = isPrivacyMode)
+    }
+
     val expColor = when {
         stats.expectancyDollar > 0.0 -> colors.profit
         stats.expectancyDollar < 0.0 -> colors.loss
@@ -1119,7 +1250,13 @@ private fun StatisticsTwoColumnCard(stats: DetailedStatistics) {
     } else {
         colors.textSecondary
     }
-    val ddDollarSigned = if (stats.maxDrawdownDollar > 0.0) -abs(stats.maxDrawdownDollar) else 0.0
+    val expectancyValueText = remember(stats.expectancyDollar, stats.expectancyR, displayCurrency, idrRate, isPrivacyMode) {
+        "${Formatters.formatUsd(stats.expectancyDollar, showSign = true, masked = isPrivacyMode)} · ${Formatters.formatR(stats.expectancyR)}"
+    }
+    val maxDrawdownValueText = remember(stats.maxDrawdownDollar, stats.maxDrawdownPercent, displayCurrency, idrRate, isPrivacyMode) {
+        val ddDollarSigned = if (stats.maxDrawdownDollar > 0.0) -abs(stats.maxDrawdownDollar) else 0.0
+        "${String.format(Locale.US, "%.1f%%", stats.maxDrawdownPercent)} · ${Formatters.formatCompactUsd(ddDollarSigned, masked = isPrivacyMode)}"
+    }
 
     Surface(
         shape = RoundedCornerShape(22.dp),
@@ -1143,7 +1280,7 @@ private fun StatisticsTwoColumnCard(stats: DetailedStatistics) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "STATISTICS",
+                        text = str("statistics"),
                         style = MonoTypography.Small.copy(
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 1.sp
@@ -1156,7 +1293,7 @@ private fun StatisticsTwoColumnCard(stats: DetailedStatistics) {
                         border = BorderStroke(0.8.dp, colors.border.copy(alpha = 0.65f))
                     ) {
                         Text(
-                            text = "${stats.totalTrades} Trades · ${stats.openTrades} Open",
+                            text = tradesOpenBadgeText,
                             style = MonoTypography.Tiny.copy(
                                 fontSize = 10.5.sp,
                                 fontWeight = FontWeight.SemiBold
@@ -1182,20 +1319,14 @@ private fun StatisticsTwoColumnCard(stats: DetailedStatistics) {
                         cornerRadius = corner
                     )
 
-                    val segments = buildList {
-                        if (stats.wins > 0) add(stats.wins to colors.profit)
-                        if (stats.breakevens > 0) add(stats.breakevens to colors.textMuted)
-                        if (stats.losses > 0) add(stats.losses to colors.loss)
-                    }
-                    val totalClosed = stats.wins + stats.breakevens + stats.losses
-                    if (totalClosed > 0 && segments.isNotEmpty()) {
+                    if (totalClosedOutcomes > 0 && outcomeSegments.isNotEmpty()) {
                         val gapPx = 2.dp.toPx()
-                        val totalGap = gapPx * (segments.size - 1)
+                        val totalGap = gapPx * (outcomeSegments.size - 1)
                         val usableWidth = (size.width - totalGap).coerceAtLeast(0f)
                         val progress = animProgress.value
                         var cursorX = 0f
-                        segments.forEach { (count, segColor) ->
-                            val targetW = usableWidth * (count.toFloat() / totalClosed.toFloat())
+                        outcomeSegments.forEach { (count, segColor) ->
+                            val targetW = usableWidth * (count.toFloat() / totalClosedOutcomes.toFloat())
                             val animatedW = (targetW * progress).coerceAtLeast(0f)
                             if (animatedW > 0f) {
                                 drawRoundRect(
@@ -1217,17 +1348,17 @@ private fun StatisticsTwoColumnCard(stats: DetailedStatistics) {
                 ) {
                     OutcomeInlineCounter(
                         dotColor = colors.profit,
-                        text = "${stats.wins} Wins",
+                        text = winsCounterText,
                         textColor = colors.profit
                     )
                     OutcomeInlineCounter(
                         dotColor = colors.textMuted,
-                        text = "${stats.breakevens} BEP",
+                        text = bepCounterText,
                         textColor = colors.textSecondary
                     )
                     OutcomeInlineCounter(
                         dotColor = colors.loss,
-                        text = "${stats.losses} Losses",
+                        text = lossesCounterText,
                         textColor = colors.loss
                     )
                 }
@@ -1247,10 +1378,10 @@ private fun StatisticsTwoColumnCard(stats: DetailedStatistics) {
                 ) {
                     // 1) Avg Win vs. Avg Loss
                     MagnitudeComparisonRow(
-                        leftLabel = "Avg Win",
-                        leftValue = Formatters.formatUsd(stats.avgWin, showSign = true, masked = isPrivacyMode),
-                        rightLabel = "Avg Loss",
-                        rightValue = Formatters.formatUsd(stats.avgLoss, masked = isPrivacyMode),
+                        leftLabel = str("avg_win"),
+                        leftValue = avgWinText,
+                        rightLabel = str("avg_loss"),
+                        rightValue = avgLossText,
                         centerBadge = rrBadgeText,
                         winMagnitude = abs(stats.avgWin),
                         lossMagnitude = abs(stats.avgLoss),
@@ -1264,10 +1395,10 @@ private fun StatisticsTwoColumnCard(stats: DetailedStatistics) {
 
                     // 2) Best vs. Worst Trade
                     MagnitudeComparisonRow(
-                        leftLabel = "Largest Win",
-                        leftValue = Formatters.formatUsd(stats.largestWin, showSign = true, masked = isPrivacyMode),
-                        rightLabel = "Largest Loss",
-                        rightValue = Formatters.formatUsd(stats.largestLoss, masked = isPrivacyMode),
+                        leftLabel = str("largest_win"),
+                        leftValue = largestWinText,
+                        rightLabel = str("largest_loss"),
+                        rightValue = largestLossText,
                         centerBadge = null,
                         winMagnitude = abs(stats.largestWin),
                         lossMagnitude = abs(stats.largestLoss),
@@ -1309,30 +1440,32 @@ private fun StatisticsTwoColumnCard(stats: DetailedStatistics) {
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     HighlightMiniTile(
-                        label = "Expectancy",
-                        value = "${Formatters.formatUsd(stats.expectancyDollar, showSign = true, masked = isPrivacyMode)} · ${Formatters.formatR(stats.expectancyR)}",
+                        label = str("expectancy"),
+                        value = expectancyValueText,
                         valueColor = expColor,
                         modifier = Modifier.weight(1f)
                     )
                     HighlightMiniTile(
-                        label = "Max Drawdown",
-                        value = "${String.format(Locale.US, "%.1f%%", stats.maxDrawdownPercent)} · ${Formatters.formatCompactUsd(ddDollarSigned, masked = isPrivacyMode)}",
+                        label = str("max_drawdown"),
+                        value = maxDrawdownValueText,
                         valueColor = ddColor,
                         modifier = Modifier.weight(1f)
                     )
                 }
 
                 // Row 2: Best / Worst Streak | Avg. Hold Time
-                val streakAnnotated = remember(stats.longestWinStreak, stats.longestLoseStreak, colors.profit, colors.loss, colors.textMuted) {
+                val winShort = str("win_short")
+                val lossShort = str("loss_short")
+                val streakAnnotated = remember(stats.longestWinStreak, stats.longestLoseStreak, colors.profit, colors.loss, colors.textMuted, winShort, lossShort) {
                     buildAnnotatedString {
                         withStyle(SpanStyle(color = colors.profit, fontWeight = FontWeight.Bold)) {
-                            append("${stats.longestWinStreak}W")
+                            append("${stats.longestWinStreak}$winShort")
                         }
                         withStyle(SpanStyle(color = colors.textMuted, fontWeight = FontWeight.Medium)) {
                             append(" / ")
                         }
                         withStyle(SpanStyle(color = colors.loss, fontWeight = FontWeight.Bold)) {
-                            append("${stats.longestLoseStreak}L")
+                            append("${stats.longestLoseStreak}$lossShort")
                         }
                     }
                 }
@@ -1341,12 +1474,12 @@ private fun StatisticsTwoColumnCard(stats: DetailedStatistics) {
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     HighlightAnnotatedMiniTile(
-                        label = "Best / Worst Streak",
+                        label = str("best_worst_streak"),
                         value = streakAnnotated,
                         modifier = Modifier.weight(1f)
                     )
                     HighlightMiniTile(
-                        label = "Avg. Hold Time",
+                        label = str("avg_hold_time"),
                         value = stats.avgTimeInTradesFormatted,
                         valueColor = colors.textPrimary,
                         modifier = Modifier.weight(1f)
@@ -1359,13 +1492,13 @@ private fun StatisticsTwoColumnCard(stats: DetailedStatistics) {
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     HighlightMiniTile(
-                        label = "Top Strategy",
+                        label = str("top_strategy"),
                         value = stats.mostUsedStrategy,
                         valueColor = colors.textPrimary,
                         modifier = Modifier.weight(1f)
                     )
                     HighlightMiniTile(
-                        label = "Top Pair",
+                        label = str("top_pair"),
                         value = stats.mostUsedPair,
                         valueColor = colors.gold,
                         modifier = Modifier.weight(1f)
@@ -1416,6 +1549,14 @@ private fun MagnitudeComparisonRow(
     progressProvider: () -> Float
 ) {
     val colors = LocalTradingColors.current
+    val totalMagnitude = remember(winMagnitude, lossMagnitude) { winMagnitude + lossMagnitude }
+    val hasBothSides = remember(winMagnitude, lossMagnitude) { winMagnitude > 0.0 && lossMagnitude > 0.0 }
+    val winFraction = remember(winMagnitude, totalMagnitude) {
+        if (totalMagnitude > 0.0) (winMagnitude / totalMagnitude).toFloat() else 0f
+    }
+    val lossFraction = remember(lossMagnitude, totalMagnitude) {
+        if (totalMagnitude > 0.0) (lossMagnitude / totalMagnitude).toFloat() else 0f
+    }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1502,13 +1643,12 @@ private fun MagnitudeComparisonRow(
                 size = size,
                 cornerRadius = corner
             )
-            val total = winMagnitude + lossMagnitude
-            if (total > 0.0) {
+            if (totalMagnitude > 0.0) {
                 val progress = progressProvider()
-                val gapPx = if (winMagnitude > 0.0 && lossMagnitude > 0.0) 2.dp.toPx() else 0f
+                val gapPx = if (hasBothSides) 2.dp.toPx() else 0f
                 val usableW = (size.width - gapPx).coerceAtLeast(0f)
-                val winW = (usableW * (winMagnitude / total).toFloat() * progress).coerceAtLeast(0f)
-                val lossW = (usableW * (lossMagnitude / total).toFloat() * progress).coerceAtLeast(0f)
+                val winW = (usableW * winFraction * progress).coerceAtLeast(0f)
+                val lossW = (usableW * lossFraction * progress).coerceAtLeast(0f)
 
                 if (winW > 0f) {
                     drawRoundRect(
@@ -1542,6 +1682,10 @@ private fun DirectionSplitTile(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalTradingColors.current
+    val lang = LocalAppLanguage.current
+    val tradeCountText = remember(tradeCount, lang) { "$tradeCount ${tr(lang, "trade_plural")}" }
+    val winRateText = remember(winRatePercent) { "${String.format(Locale.US, "%.1f%%", winRatePercent)} WR" }
+    val baseWinRateFraction = remember(winRatePercent) { (winRatePercent / 100.0).toFloat().coerceIn(0f, 1f) }
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = colors.surfaceElevated,
@@ -1579,7 +1723,7 @@ private fun DirectionSplitTile(
                     )
                 }
                 Text(
-                    text = "$tradeCount trades",
+                    text = tradeCountText,
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                     color = colors.textSecondary,
                     maxLines = 1
@@ -1587,7 +1731,7 @@ private fun DirectionSplitTile(
             }
 
             Text(
-                text = "${String.format(Locale.US, "%.1f%%", winRatePercent)} WR",
+                text = winRateText,
                 style = MonoTypography.Small.copy(
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold
@@ -1608,8 +1752,7 @@ private fun DirectionSplitTile(
                     size = size,
                     cornerRadius = corner
                 )
-                val fraction = (winRatePercent / 100.0).toFloat().coerceIn(0f, 1f) * progressProvider()
-                val barW = size.width * fraction
+                val barW = size.width * (baseWinRateFraction * progressProvider())
                 if (barW > 0f) {
                     drawRoundRect(
                         color = accentColor,

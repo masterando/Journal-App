@@ -75,6 +75,9 @@ import com.example.data.TradeSide
 import com.example.domain.LivePriceResult
 import com.example.domain.RiskCalculator
 import com.example.ui.Formatters
+import com.example.ui.LocalAppLanguage
+import com.example.ui.isIndonesian
+import com.example.ui.str
 import com.example.ui.theme.LocalTradingColors
 import com.example.ui.theme.MonoTypography
 import java.util.Locale
@@ -92,6 +95,8 @@ fun PartialExitDialog(
     onDismiss: () -> Unit
 ) {
     val colors = LocalTradingColors.current
+    val lang = LocalAppLanguage.current
+    val id = isIndonesian(lang)
     val remainingPercent = remember(existingPartials) {
         RiskCalculator.remainingPositionPercent(existingPartials)
     }
@@ -246,7 +251,7 @@ fun PartialExitDialog(
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Partial TP · ${trade.pair}",
+                            text = if (id) "TP Parsial · ${trade.pair}" else "Partial TP · ${trade.pair}",
                             style = MaterialTheme.typography.titleSmall.copy(
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold
@@ -256,7 +261,11 @@ fun PartialExitDialog(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Remaining: ${remainingPercent.roundToInt()}% open · Entry ${Formatters.formatPrice(trade.entryPrice)}",
+                            text = if (id) {
+                                "Tersisa: ${remainingPercent.roundToInt()}% terbuka · Entry ${Formatters.formatPrice(trade.entryPrice)}"
+                            } else {
+                                "Remaining: ${remainingPercent.roundToInt()}% open · Entry ${Formatters.formatPrice(trade.entryPrice)}"
+                            },
                             style = MonoTypography.Tiny,
                             color = colors.textSecondary,
                             maxLines = 1,
@@ -266,7 +275,7 @@ fun PartialExitDialog(
                     IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
                         Icon(
                             imageVector = Icons.Default.Close,
-                            contentDescription = "Close",
+                            contentDescription = str("close"),
                             tint = colors.textSecondary,
                             modifier = Modifier.size(18.dp)
                         )
@@ -287,7 +296,7 @@ fun PartialExitDialog(
                     // Label Presets
                     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         Text(
-                            text = "Target Label",
+                            text = if (id) "Label Target" else "Target Label",
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                             color = colors.textSecondary
                         )
@@ -312,7 +321,7 @@ fun PartialExitDialog(
                     // Size Presets + Custom %
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            text = "Position Size to Book (%)",
+                            text = if (id) "Ukuran Posisi yang Diamankan (%)" else "Position Size to Book (%)",
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                             color = colors.textSecondary
                         )
@@ -336,7 +345,7 @@ fun PartialExitDialog(
                             }
                             val isAllSelected = remainingPercent > 0.0 && abs(parsedPercent - remainingPercent) < 0.05
                             PartialSizePill(
-                                label = "All",
+                                label = str("all"),
                                 selected = isAllSelected,
                                 enabled = remainingPercent > 0.05,
                                 onClick = { updateClosedPercentAndAutoFee(formatCleanPercent(remainingPercent)) },
@@ -349,10 +358,18 @@ fun PartialExitDialog(
                             label = "",
                             value = closedPercentText,
                             onValueChange = { updateClosedPercentAndAutoFee(it) },
-                            placeholder = "Custom % (max ${formatCleanPercent(remainingPercent)})",
+                            placeholder = if (id) {
+                                "% Kustom (maks ${formatCleanPercent(remainingPercent)})"
+                            } else {
+                                "Custom % (max ${formatCleanPercent(remainingPercent)})"
+                            },
                             isError = percentExceedsRemaining,
                             errorText = if (percentExceedsRemaining) {
-                                "Max ${formatCleanPercent(remainingPercent)}% remaining"
+                                if (id) {
+                                    "Maks ${formatCleanPercent(remainingPercent)}% tersisa"
+                                } else {
+                                    "Max ${formatCleanPercent(remainingPercent)}% remaining"
+                                }
                             } else null,
                             keyboardOptions = KeyboardOptions(
                                 keyboardType = KeyboardType.Decimal,
@@ -377,7 +394,7 @@ fun PartialExitDialog(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Exit Price",
+                                    text = if (id) "Harga Keluar" else "Exit Price",
                                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                                     color = colors.textSecondary,
                                     maxLines = 1,
@@ -397,7 +414,7 @@ fun PartialExitDialog(
                                                     exitPriceText = Formatters.formatPrice(live.price)
                                                 }.onFailure { err ->
                                                     livePriceError = err.localizedMessage
-                                                        ?: "Could not fetch live price"
+                                                        ?: if (id) "Gagal mengambil harga live" else "Could not fetch live price"
                                                 }
                                             }
                                         }
@@ -421,13 +438,13 @@ fun PartialExitDialog(
                                         } else {
                                             Icon(
                                                 imageVector = Icons.Default.Sync,
-                                                contentDescription = "Sync live price",
+                                                contentDescription = if (id) "Sinkron harga live" else "Sync live price",
                                                 tint = colors.gold,
                                                 modifier = Modifier.size(12.dp)
                                             )
                                         }
                                         Text(
-                                            text = "Live",
+                                            text = if (id) "Live" else "Live",
                                             style = MonoTypography.Tiny.copy(
                                                 fontSize = 10.sp,
                                                 fontWeight = FontWeight.SemiBold
@@ -469,7 +486,7 @@ fun PartialExitDialog(
                                 contentAlignment = Alignment.CenterStart
                             ) {
                                 Text(
-                                    text = "Fee ($)",
+                                    text = if (id) "Biaya ($)" else "Fee ($)",
                                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                                     color = colors.textSecondary,
                                     maxLines = 1
@@ -549,7 +566,7 @@ fun PartialExitDialog(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Booked Partial PnL",
+                                    text = if (id) "PnL Parsial Diamankan" else "Booked Partial PnL",
                                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                                     color = colors.textSecondary,
                                     maxLines = 1
@@ -571,7 +588,11 @@ fun PartialExitDialog(
                             }
                             if (willAutoClose) {
                                 Text(
-                                    text = "Books remaining ${remainingPercent.roundToInt()}% and auto-closes trade",
+                                    text = if (id) {
+                                        "Mengamankan sisa ${remainingPercent.roundToInt()}% & menutup trade otomatis"
+                                    } else {
+                                        "Books remaining ${remainingPercent.roundToInt()}% and auto-closes trade"
+                                    },
                                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                                     color = colors.gold,
                                     maxLines = 1,
@@ -609,9 +630,9 @@ fun PartialExitDialog(
                                 )
                                 Text(
                                     text = if (trade.isBreakevenMoved) {
-                                        "SL already at BEP"
+                                        if (id) "SL sudah di BEP" else "SL already at BEP"
                                     } else {
-                                        "Move SL to BEP after booking"
+                                        if (id) "Pindahkan SL ke BEP setelah book" else "Move SL to BEP after booking"
                                     },
                                     style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
                                     color = if (canToggleBep) colors.textPrimary else colors.textSecondary,
@@ -638,10 +659,10 @@ fun PartialExitDialog(
 
                     // Optional Note
                     BentoInputField(
-                        label = "Note (optional)",
+                        label = str("note_optional"),
                         value = noteText,
                         onValueChange = { noteText = it },
-                        placeholder = "e.g., Trimmed at local supply",
+                        placeholder = if (id) "mis., Ambil sebagian di area supply lokal" else "e.g., Trimmed at local supply",
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(
                             onDone = {
@@ -674,7 +695,7 @@ fun PartialExitDialog(
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                         border = BorderStroke(1.dp, colors.border.copy(alpha = 0.65f))
                     ) {
-                        Text("Cancel", color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(str("cancel"), color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Button(
                         onClick = {
@@ -713,7 +734,11 @@ fun PartialExitDialog(
                             .testTag("partial_exit_confirm_button")
                     ) {
                         Text(
-                            text = if (willAutoClose) "Book & Close" else "Book TP",
+                            text = if (willAutoClose) {
+                                if (id) "Book & Tutup" else "Book & Close"
+                            } else {
+                                if (id) "Amankan TP" else "Book TP"
+                            },
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis

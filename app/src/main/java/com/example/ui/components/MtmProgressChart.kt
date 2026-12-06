@@ -50,6 +50,8 @@ import com.example.data.MtmUpdateEntity
 import com.example.data.TradeEntity
 import com.example.domain.RiskCalculator
 import com.example.ui.Formatters
+import com.example.ui.LocalAppLanguage
+import com.example.ui.isIndonesian
 import com.example.ui.theme.LocalTradingColors
 import com.example.ui.theme.MonoTypography
 import kotlin.math.abs
@@ -72,12 +74,14 @@ fun MtmProgressSection(
     chartHeightDp: Int = 136
 ) {
     val colors = LocalTradingColors.current
+    val lang = LocalAppLanguage.current
+    val id = isIndonesian(lang)
     val sorted = remember(updates) {
         updates.sortedWith(compareBy<MtmUpdateEntity> { it.timestampMillis }.thenBy { it.id })
     }
     val stats = remember(sorted) { RiskCalculator.computeMtmStats(sorted) }
 
-    val points = remember(trade.openTimeMillis, trade.entryPrice, sorted) {
+    val points = remember(trade.openTimeMillis, trade.entryPrice, sorted, lang) {
         buildList {
             add(
                 MtmChartPoint(
@@ -86,7 +90,7 @@ fun MtmProgressSection(
                     pnlDollar = 0.0,
                     pnlR = 0.0,
                     markPrice = trade.entryPrice,
-                    note = "Position opened"
+                    note = if (id) "Posisi dibuka" else "Position opened"
                 )
             )
             sorted.forEachIndexed { idx, u ->
@@ -132,14 +136,22 @@ fun MtmProgressSection(
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Mark-to-Market Progress",
+                        text = if (id) "Progres Mark-to-Market" else "Mark-to-Market Progress",
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                         color = colors.textPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = if (sorted.isEmpty()) "No snapshots logged yet" else "${sorted.size} MTM snapshot${if (sorted.size == 1) "" else "s"} · Tap curve to inspect",
+                        text = if (sorted.isEmpty()) {
+                            if (id) "Belum ada snapshot dicatat" else "No snapshots logged yet"
+                        } else {
+                            if (id) {
+                                "${sorted.size} snapshot MTM · Ketuk kurva untuk inspeksi"
+                            } else {
+                                "${sorted.size} MTM snapshot${if (sorted.size == 1) "" else "s"} · Tap curve to inspect"
+                            }
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.textSecondary,
                         maxLines = 1,
@@ -394,7 +406,7 @@ fun MtmProgressSection(
                 ) {
                     val latest = stats.latest
                     MtmMiniMetric(
-                        label = "Latest MTM",
+                        label = if (id) "MTM Terakhir" else "Latest MTM",
                         value = latest?.let { Formatters.formatUsd(it.unrealizedPnlDollar, true) } ?: "—",
                         subValue = latest?.let { Formatters.formatR(it.unrealizedPnlR) } ?: "",
                         color = when {
@@ -405,14 +417,14 @@ fun MtmProgressSection(
                         modifier = Modifier.weight(1f)
                     )
                     MtmMiniMetric(
-                        label = "Peak (MFE)",
+                        label = if (id) "Puncak (MFE)" else "Peak (MFE)",
                         value = Formatters.formatUsd(stats.peakMfeDollar, showSign = stats.peakMfeDollar != 0.0),
                         subValue = Formatters.formatR(stats.peakMfeR),
                         color = colors.profit,
                         modifier = Modifier.weight(1f)
                     )
                     MtmMiniMetric(
-                        label = "Max DD (MAE)",
+                        label = if (id) "DD Maks (MAE)" else "Max DD (MAE)",
                         value = Formatters.formatUsd(stats.maxMaeDollar, showSign = stats.maxMaeDollar != 0.0),
                         subValue = Formatters.formatR(stats.maxMaeR),
                         color = if (stats.maxMaeDollar < 0.0) colors.loss else colors.textSecondary,

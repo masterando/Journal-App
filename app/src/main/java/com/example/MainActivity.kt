@@ -107,6 +107,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -137,12 +138,19 @@ import com.example.data.MarketType
 import com.example.data.TradeEntity
 import com.example.data.TradeStatus
 import com.example.domain.CloudSyncMetadata
+import com.example.domain.LivePriceService
 import kotlinx.coroutines.delay
 import com.example.ui.AiReviewUiState
 import com.example.ui.Formatters
 import com.example.ui.JournalViewModel
+import com.example.ui.LocalAppLanguage
 import com.example.ui.LocalPrivacyMode
 import com.example.ui.MainTab
+import com.example.ui.mainTabLabel
+import com.example.ui.marketTypeLabel
+import com.example.ui.str
+import com.example.ui.strFmt
+import com.example.ui.tr
 import com.example.ui.components.ChartLightboxDialog
 import com.example.ui.components.ClearFocusOnKeyboardDismiss
 import com.example.ui.components.ManageCapitalDialog
@@ -221,7 +229,8 @@ class MainActivity : ComponentActivity() {
             CompositionLocalProvider(
                 LocalDensity provides adjustedDensity,
                 LocalHapticFeedback provides effectiveHaptics,
-                LocalPrivacyMode provides isPrivacyMode
+                LocalPrivacyMode provides isPrivacyMode,
+                LocalAppLanguage provides appPreferences.appLanguage
             ) {
                 TradeLedgerTheme(darkTheme = true) {
                     TradeLedgerApp(viewModel = viewModel)
@@ -241,6 +250,10 @@ private fun TradeLedgerApp(
     val activity = remember(context) { context.findActivity() }
     val snackbarHostState = remember { SnackbarHostState() }
     var profitCelebrationTrigger by remember { mutableLongStateOf(0L) }
+
+    LaunchedEffect(Unit) {
+        LivePriceService.refreshLiveIdrRate(context, force = false)
+    }
 
     ClearFocusOnKeyboardDismiss()
 
@@ -300,7 +313,7 @@ private fun TradeLedgerApp(
             lockErrorText = null
             isSessionUnlocked = true
         } else {
-            lockErrorText = "Authentication cancelled. Tap Unlock to retry."
+            lockErrorText = tr(appPreferences.appLanguage, "unlock_retry")
         }
     }
 
@@ -445,15 +458,6 @@ private fun TradeLedgerApp(
         viewModel.selectTab(MainTab.RULES)
     }
 
-    val recentPairs = remember(trades) {
-        val seen = LinkedHashSet<String>()
-        trades
-            .sortedByDescending { it.openTimeMillis }
-            .map { it.pair.trim().uppercase() }
-            .filter { it.isNotEmpty() && seen.add(it) }
-            .take(5)
-    }
-
     val filteredFutureTrades = remember(trades, futureFilter) {
         viewModel.filterTrades(trades, MarketType.FUTURE, futureFilter)
     }
@@ -589,7 +593,7 @@ private fun TradeLedgerApp(
                                 },
                                 label = {
                                     Text(
-                                        text = tab.label,
+                                        text = mainTabLabel(LocalAppLanguage.current, tab),
                                         style = MaterialTheme.typography.labelMedium.copy(
                                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                                         ),
@@ -620,13 +624,15 @@ private fun TradeLedgerApp(
                         .fillMaxSize()
                 ) {
                     // Layer 1: Full-bleed scrollable content flowing behind both floating pills
+                    val tabStateHolder = rememberSaveableStateHolder()
                     Crossfade(
                         targetState = selectedTab,
-                        animationSpec = tween(durationMillis = 180),
+                        animationSpec = tween(durationMillis = 120),
                         label = "main_tab_crossfade",
                         modifier = Modifier.fillMaxSize()
                     ) { tab ->
-                        when (tab) {
+                        tabStateHolder.SaveableStateProvider(key = tab) {
+                            when (tab) {
                             MainTab.RULES -> RulesScreen(
                                 rules = rules,
                                 guardrails = guardrails,
@@ -774,6 +780,7 @@ private fun TradeLedgerApp(
                                 topPadding = topContentPadding,
                                 bottomPadding = bottomContentPadding
                             )
+                            }
                         }
                     }
 
@@ -825,8 +832,8 @@ private fun TradeLedgerApp(
         // Full-Screen Bento Settings Overlay with smooth slide + fade transition
         AnimatedVisibility(
             visible = showSettingsBackup,
-            enter = slideInHorizontally(animationSpec = tween(240)) { it / 4 } + fadeIn(tween(220)),
-            exit = slideOutHorizontally(animationSpec = tween(200)) { it / 4 } + fadeOut(tween(180)),
+            enter = slideInHorizontally(animationSpec = tween(160)) { it / 4 } + fadeIn(tween(140)),
+            exit = slideOutHorizontally(animationSpec = tween(140)) { it / 4 } + fadeOut(tween(120)),
             modifier = Modifier.fillMaxSize()
         ) {
             val dateStamp = remember { SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date()) }
@@ -913,8 +920,8 @@ private fun TradeLedgerApp(
         // Full-Screen Portfolio AI Coach Overlay (above Floating Top Bar & Bottom Nav)
         AnimatedVisibility(
             visible = showFullScreenAiCoach,
-            enter = slideInHorizontally(animationSpec = tween(240)) { it / 4 } + fadeIn(tween(220)),
-            exit = slideOutHorizontally(animationSpec = tween(200)) { it / 4 } + fadeOut(tween(180)),
+            enter = slideInHorizontally(animationSpec = tween(160)) { it / 4 } + fadeIn(tween(140)),
+            exit = slideOutHorizontally(animationSpec = tween(140)) { it / 4 } + fadeOut(tween(120)),
             modifier = Modifier.fillMaxSize()
         ) {
             PortfolioAiCoachFullScreenDialog(
@@ -1051,8 +1058,8 @@ private fun TradeLedgerApp(
         // Full-Screen ScalpTrade In-App Overlay triggered from Floating Navigation Dock
         AnimatedVisibility(
             visible = showQuickTradeEntry,
-            enter = slideInHorizontally(animationSpec = tween(240)) { it / 4 } + fadeIn(tween(220)),
-            exit = slideOutHorizontally(animationSpec = tween(200)) { it / 4 } + fadeOut(tween(180)),
+            enter = slideInHorizontally(animationSpec = tween(160)) { it / 4 } + fadeIn(tween(140)),
+            exit = slideOutHorizontally(animationSpec = tween(140)) { it / 4 } + fadeOut(tween(120)),
             modifier = Modifier.fillMaxSize()
         ) {
             QuickTradeEntryDialog(
@@ -1074,14 +1081,14 @@ private fun TradeLedgerApp(
         AnimatedVisibility(
             visible = showManageCapital,
             enter = if (manageCapitalFullScreen) {
-                slideInHorizontally(animationSpec = tween(240)) { it / 4 } + fadeIn(tween(220))
+                slideInHorizontally(animationSpec = tween(160)) { it / 4 } + fadeIn(tween(140))
             } else {
-                fadeIn(tween(180))
+                fadeIn(tween(140))
             },
             exit = if (manageCapitalFullScreen) {
-                slideOutHorizontally(animationSpec = tween(200)) { it / 4 } + fadeOut(tween(180))
+                slideOutHorizontally(animationSpec = tween(140)) { it / 4 } + fadeOut(tween(120))
             } else {
-                fadeOut(tween(160))
+                fadeOut(tween(120))
             },
             modifier = Modifier.fillMaxSize()
         ) {
@@ -1285,19 +1292,20 @@ private fun CloudBackupFoundOverlay(
     onDismiss: () -> Unit
 ) {
     val colors = LocalTradingColors.current
+    val lang = LocalAppLanguage.current
     val backdropInteraction = remember { MutableInteractionSource() }
     val cardInteraction = remember { MutableInteractionSource() }
-    val tradeWord = if (metadata.tradeCount == 1) "trade" else "trades"
+    val tradeWord = if (metadata.tradeCount == 1) str("trade_singular") else str("trade_plural")
     val updatedLabel = if (metadata.updatedAtMillis > 0L) {
         Formatters.formatDateTime(metadata.updatedAtMillis)
     } else {
-        "Recently"
+        str("recently")
     }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.68f))
+            .background(Color.Black.copy(alpha = 0.72f))
             .clickable(
                 interactionSource = backdropInteraction,
                 indication = null
@@ -1339,19 +1347,19 @@ private fun CloudBackupFoundOverlay(
                     ) {
                         Icon(
                             imageVector = Icons.Default.CloudDownload,
-                            contentDescription = "Cloud backup found",
+                            contentDescription = str("cloud_backup_found"),
                             tint = colors.textPrimary,
                             modifier = Modifier.size(19.dp)
                         )
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Cloud Backup Found",
+                            text = str("cloud_backup_found"),
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = colors.textPrimary
                         )
                         Text(
-                            text = "Synced snapshot available for your account",
+                            text = if (lang == "ID") "Snapshot tersinkron tersedia untuk akun Anda" else "Synced snapshot available for your account",
                             style = MaterialTheme.typography.labelSmall,
                             color = colors.textMuted
                         )
@@ -1376,15 +1384,15 @@ private fun CloudBackupFoundOverlay(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Snapshot Data",
+                                text = str("snapshot_data"),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = colors.textMuted
                             )
                             Text(
                                 text = if (metadata.tradeCount > 0) {
-                                    "${metadata.tradeCount} $tradeWord · Settings"
+                                    "${metadata.tradeCount} $tradeWord · ${str("settings")}"
                                 } else {
-                                    "Settings, Accounts & Rules"
+                                    if (lang == "ID") "Pengaturan, Akun & Aturan" else "Settings, Accounts & Rules"
                                 },
                                 style = MonoTypography.Small.copy(fontWeight = FontWeight.Bold),
                                 color = colors.textPrimary
@@ -1396,7 +1404,7 @@ private fun CloudBackupFoundOverlay(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Last Updated",
+                                text = str("last_updated"),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = colors.textMuted
                             )
@@ -1413,7 +1421,7 @@ private fun CloudBackupFoundOverlay(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Device",
+                                    text = str("device"),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = colors.textMuted
                                 )
@@ -1430,7 +1438,7 @@ private fun CloudBackupFoundOverlay(
                 }
 
                 Text(
-                    text = "Restore your trades, accounts, checklists, risk limits, and settings onto this device, or keep your local data and upload it as the latest snapshot.",
+                    text = str("cloud_backup_found_desc"),
                     style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
                     color = colors.textSecondary
                 )
@@ -1451,7 +1459,7 @@ private fun CloudBackupFoundOverlay(
                             .testTag("cloud_backup_keep_local_button")
                     ) {
                         Text(
-                            text = "Keep Local",
+                            text = str("keep_local"),
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = colors.textSecondary,
                             maxLines = 1
@@ -1471,7 +1479,7 @@ private fun CloudBackupFoundOverlay(
                             .testTag("cloud_backup_restore_button")
                     ) {
                         Text(
-                            text = "Restore from Cloud",
+                            text = str("restore_from_cloud"),
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                             maxLines = 1
                         )
@@ -1517,7 +1525,7 @@ private fun RiskLimitReachedOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.62f))
+            .background(Color.Black.copy(alpha = 0.72f))
             .clickable(
                 interactionSource = backdropInteraction,
                 indication = null,
@@ -1567,13 +1575,13 @@ private fun RiskLimitReachedOverlay(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Risk Limit Reached",
+                            text = str("risk_limit_reached"),
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = colors.textPrimary,
                             maxLines = 1
                         )
                         Text(
-                            text = "${marketType.label} entries are locked",
+                            text = strFmt("entries_are_locked_fmt", marketTypeLabel(LocalAppLanguage.current, marketType)),
                             style = MaterialTheme.typography.labelSmall,
                             color = colors.loss,
                             maxLines = 1
@@ -1623,7 +1631,7 @@ private fun RiskLimitReachedOverlay(
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp)
                 ) {
                     Text(
-                        text = "Close",
+                        text = str("close"),
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                         maxLines = 1
                     )
@@ -1695,7 +1703,7 @@ private fun AppLockOverlay(
                             modifier = Modifier.size(13.dp)
                         )
                         Text(
-                            text = "APP LOCK",
+                            text = str("app_lock").uppercase(),
                             style = MonoTypography.Tiny.copy(
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 0.8.sp
@@ -1710,13 +1718,13 @@ private fun AppLockOverlay(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = "Journal Locked",
+                        text = str("journal_locked"),
                         style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
                         color = colors.textPrimary,
                         textAlign = TextAlign.Center
                     )
                     Text(
-                        text = errorMessage ?: "Verify with fingerprint or device PIN to access your journal",
+                        text = errorMessage ?: str("unlock_prompt"),
                         style = MaterialTheme.typography.bodySmall,
                         color = if (errorMessage != null) colors.loss else colors.textSecondary,
                         textAlign = TextAlign.Center
@@ -1745,7 +1753,7 @@ private fun AppLockOverlay(
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = "Unlock",
+                        text = str("unlock"),
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         maxLines = 1
                     )
@@ -2078,7 +2086,7 @@ private fun DockNavTabItem(
                 activeSpotCount = activeSpotRunCount
             )
             Text(
-                text = tab.label,
+                text = mainTabLabel(LocalAppLanguage.current, tab),
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontSize = 10.5.sp,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium

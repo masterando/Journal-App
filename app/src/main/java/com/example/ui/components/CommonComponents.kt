@@ -101,6 +101,11 @@ import com.example.R
 import com.example.data.RuleCheckStatus
 import com.example.data.TradeSide
 import com.example.data.TradeStatus
+import com.example.ui.LocalAppLanguage
+import com.example.ui.isIndonesian
+import com.example.ui.ruleCheckLabel
+import com.example.ui.str
+import com.example.ui.tradeStatusLabel
 import com.example.ui.theme.LocalTradingColors
 import com.example.ui.theme.MonoTypography
 import java.io.File
@@ -304,6 +309,7 @@ fun SegmentedTabBar(
 @Composable
 fun StatusBadge(status: TradeStatus, modifier: Modifier = Modifier) {
     val colors = LocalTradingColors.current
+    val lang = LocalAppLanguage.current
     val (bg, fg) = when (status) {
         TradeStatus.RUN -> colors.goldContainer to colors.gold
         TradeStatus.TP -> colors.profitContainer to colors.profit
@@ -318,7 +324,7 @@ fun StatusBadge(status: TradeStatus, modifier: Modifier = Modifier) {
             .padding(horizontal = 8.dp, vertical = 4.dp)
     ) {
         Text(
-            text = status.label,
+            text = tradeStatusLabel(lang, status),
             style = MonoTypography.Tiny.copy(fontWeight = FontWeight.Bold),
             color = fg,
             maxLines = 1,
@@ -357,6 +363,7 @@ fun SideBadge(side: TradeSide, leverage: Double? = null, modifier: Modifier = Mo
 @Composable
 fun RuleCheckBadge(status: RuleCheckStatus, modifier: Modifier = Modifier) {
     val colors = LocalTradingColors.current
+    val lang = LocalAppLanguage.current
     val (bg, fg) = when (status) {
         RuleCheckStatus.FULL -> colors.profitContainer to colors.profit
         RuleCheckStatus.PARTIAL -> colors.warning.copy(alpha = 0.16f) to colors.warning
@@ -369,7 +376,7 @@ fun RuleCheckBadge(status: RuleCheckStatus, modifier: Modifier = Modifier) {
             .padding(horizontal = 8.dp, vertical = 4.dp)
     ) {
         Text(
-            text = "RULE: ${status.label}",
+            text = "${if (isIndonesian(lang)) "ATURAN" else "RULE"}: ${ruleCheckLabel(lang, status)}",
             style = MonoTypography.Tiny.copy(fontWeight = FontWeight.SemiBold),
             color = fg,
             maxLines = 1,
@@ -485,6 +492,8 @@ fun ChartLightboxDialog(
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
 
+    val lang = LocalAppLanguage.current
+    val id = isIndonesian(lang)
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -504,7 +513,7 @@ fun ChartLightboxDialog(
         ) {
             AsyncImage(
                 model = File(imagePath),
-                contentDescription = "$pairLabel chart screenshot",
+                contentDescription = if (id) "Tangkapan layar chart $pairLabel" else "$pairLabel chart screenshot",
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .fillMaxSize()
@@ -525,7 +534,7 @@ fun ChartLightboxDialog(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "$pairLabel · Pinch to Zoom",
+                    text = if (id) "$pairLabel · Cubit untuk Zoom" else "$pairLabel · Pinch to Zoom",
                     style = MaterialTheme.typography.titleSmall,
                     color = Color.White,
                     maxLines = 1,
@@ -543,7 +552,7 @@ fun ChartLightboxDialog(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
-                        contentDescription = stringResource(R.string.cd_close),
+                        contentDescription = str("close"),
                         tint = Color.White
                     )
                 }
@@ -559,6 +568,8 @@ fun DateOnlyPickerDialog(
     onConfirm: (Long) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val lang = LocalAppLanguage.current
+    val id = isIndonesian(lang)
     val state = rememberDatePickerState(initialSelectedDateMillis = initialMillis)
     DatePickerDialog(
         onDismissRequest = onDismiss,
@@ -576,13 +587,13 @@ fun DateOnlyPickerDialog(
                     onDismiss()
                 },
                 modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-            ) { Text("Confirm") }
+            ) { Text(if (id) "Konfirmasi" else "Confirm") }
         },
         dismissButton = {
             TextButton(
                 onClick = onDismiss,
                 modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-            ) { Text("Cancel") }
+            ) { Text(str("cancel")) }
         }
     ) {
         DatePicker(state = state)
@@ -596,6 +607,8 @@ fun DateTimePickerFlow(
     onConfirm: (Long) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val lang = LocalAppLanguage.current
+    val id = isIndonesian(lang)
     var step by remember { mutableStateOf(0) }
     var pickedDateParts by remember { mutableStateOf(Triple(2026, 10, 21)) }
 
@@ -620,13 +633,13 @@ fun DateTimePickerFlow(
                         step = 1
                     },
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                ) { Text("Next: Time") }
+                ) { Text(if (id) "Lanjut: Waktu" else "Next: Time") }
             },
             dismissButton = {
                 TextButton(
                     onClick = onDismiss,
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                ) { Text("Cancel") }
+                ) { Text(str("cancel")) }
             }
         ) {
             DatePicker(state = dateState)
@@ -646,7 +659,7 @@ fun DateTimePickerFlow(
                     modifier = Modifier.padding(20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("Select Time", style = MaterialTheme.typography.titleMedium)
+                    Text(if (id) "Pilih Waktu" else "Select Time", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(16.dp))
                     TimePicker(state = timeState)
                     Row(
@@ -656,7 +669,7 @@ fun DateTimePickerFlow(
                         TextButton(
                             onClick = onDismiss,
                             modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                        ) { Text("Cancel") }
+                        ) { Text(str("cancel")) }
                         TextButton(
                             onClick = {
                                 val cal = Calendar.getInstance().apply {
@@ -667,7 +680,7 @@ fun DateTimePickerFlow(
                                 onDismiss()
                             },
                             modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                        ) { Text("Set") }
+                        ) { Text(if (id) "Atur" else "Set") }
                     }
                 }
             }

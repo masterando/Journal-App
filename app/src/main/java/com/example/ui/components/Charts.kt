@@ -21,6 +21,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -106,9 +107,18 @@ import com.example.domain.SessionPerformanceStat
 import com.example.domain.StrategyStat
 import com.example.domain.TagPerformanceStat
 import com.example.ui.Formatters
+import com.example.ui.LocalAppLanguage
 import com.example.ui.LocalPrivacyMode
+import com.example.ui.calendarWeekHeaders
+import com.example.ui.disciplineCategoryLabel
+import com.example.ui.sessionDisplayLabel
+import com.example.ui.str
+import com.example.ui.strFmt
 import com.example.ui.theme.LocalTradingColors
 import com.example.ui.theme.MonoTypography
+import com.example.ui.tr
+import com.example.ui.trFmt
+import com.example.ui.weekdayShortLabel
 import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
@@ -117,8 +127,6 @@ import kotlin.math.atan2
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.roundToInt
-
-private val WEEK_HEADERS = listOf("M", "T", "W", "T", "F", "S", "S")
 
 private enum class BalanceChartMode { EQUITY, DRAWDOWN }
 
@@ -181,13 +189,13 @@ fun AccountBalanceChartCard(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = if (isDrawdown) "Drawdown Curve" else "Account Balance Curve",
+                    text = if (isDrawdown) str("drawdown_curve") else str("account_balance_curve"),
                     style = MaterialTheme.typography.titleMedium,
                     color = colors.textPrimary,
                     maxLines = 2
                 )
                 Text(
-                    text = if (isDrawdown) "Tap any point to inspect drawdown" else "Tap any point to inspect equity",
+                    text = if (isDrawdown) str("tap_inspect_drawdown") else str("tap_inspect_equity"),
                     style = MaterialTheme.typography.labelMedium,
                     color = colors.textSecondary,
                     maxLines = 2
@@ -218,7 +226,7 @@ fun AccountBalanceChartCard(
                 val inspectedDd = selectedIdx?.let { drawdownPoints.getOrNull(it) }
                 val activeDd = inspectedDd ?: maxDrawdownPoint ?: drawdownPoints.lastOrNull()
                 if (activeDd != null) {
-                    val ddPrefix = inspectedDd?.label ?: "Max"
+                    val ddPrefix = inspectedDd?.label ?: str("max_short")
                     val ddUsdStr = Formatters.formatUsd(activeDd.ddDollar, masked = isPrivacyMode)
                     Column(horizontalAlignment = Alignment.End) {
                         Text(
@@ -258,7 +266,7 @@ fun AccountBalanceChartCard(
             if (isDrawdown && drawdownPoints.isNotEmpty()) {
                 val latestDd = drawdownPoints.last()
                 Text(
-                    text = "Now ${Formatters.formatPercent(latestDd.ddPercent)}",
+                    text = strFmt("now_pct_fmt", Formatters.formatPercent(latestDd.ddPercent)),
                     style = MonoTypography.Tiny,
                     color = if (latestDd.ddPercent < 0.0) colors.loss.copy(alpha = 0.85f) else colors.textMuted,
                     maxLines = 1
@@ -273,9 +281,9 @@ fun AccountBalanceChartCard(
                 EmptyChartPlaceholder(
                     icon = Icons.AutoMirrored.Filled.ShowChart,
                     message = if (isDrawdown) {
-                        "Log at least 1 closed trade to plot your drawdown curve."
+                        str("empty_drawdown_curve")
                     } else {
-                        "Log at least 1 closed trade to plot your equity curve."
+                        str("empty_equity_curve")
                     }
                 )
                 if (onOpenAiCoach != null) {
@@ -341,6 +349,17 @@ fun AccountBalanceChartCard(
                                 val usableW = (size.width - leftPadPx - rightPadPx).coerceAtLeast(1f)
                                 val stepX = usableW / (points.size - 1).coerceAtLeast(1)
                                 val idx = ((offset.x - leftPadPx) / stepX).roundToInt().coerceIn(0, points.lastIndex)
+                                selectedIdx = idx
+                            }
+                        }
+                        .pointerInput(points) {
+                            detectHorizontalDragGestures { change, _ ->
+                                change.consume()
+                                val leftPadPx = 8.dp.toPx()
+                                val rightPadPx = 8.dp.toPx()
+                                val usableW = (size.width - leftPadPx - rightPadPx).coerceAtLeast(1f)
+                                val stepX = usableW / (points.size - 1).coerceAtLeast(1)
+                                val idx = ((change.position.x - leftPadPx) / stepX).roundToInt().coerceIn(0, points.lastIndex)
                                 selectedIdx = idx
                             }
                         }
@@ -418,7 +437,6 @@ fun AccountBalanceChartCard(
                             )
                             val guideStrokePx = 1.2.dp.toPx()
                             val selectedRadiusPx = 5.5.dp.toPx()
-                            val normalRadiusPx = 3.5.dp.toPx()
                             val endX = size.width - rightPad
 
                             onDrawBehind {
@@ -456,20 +474,17 @@ fun AccountBalanceChartCard(
                                     drawPath(path = linePath, color = activeLineColor, style = lineStroke)
 
                                     val activeSelection = selectedIdx
-                                    for (idx in coords.indices) {
-                                        val pt = coords[idx]
-                                        val isSelected = activeSelection == idx
-                                        if (isSelected) {
-                                            drawLine(
-                                                color = selectedGuideColor,
-                                                start = Offset(pt.x, topPad),
-                                                end = Offset(pt.x, bottomY),
-                                                strokeWidth = guideStrokePx
-                                            )
-                                        }
+                                    if (activeSelection != null && activeSelection in coords.indices) {
+                                        val pt = coords[activeSelection]
+                                        drawLine(
+                                            color = selectedGuideColor,
+                                            start = Offset(pt.x, topPad),
+                                            end = Offset(pt.x, bottomY),
+                                            strokeWidth = guideStrokePx
+                                        )
                                         drawCircle(
-                                            color = if (isSelected) goldColor else activeLineColor,
-                                            radius = if (isSelected) selectedRadiusPx else normalRadiusPx,
+                                            color = goldColor,
+                                            radius = selectedRadiusPx,
                                             center = pt
                                         )
                                     }
@@ -535,7 +550,7 @@ private fun BalanceChartModeToggle(
             verticalAlignment = Alignment.CenterVertically
         ) {
             BalanceChartModeSegment(
-                label = "Equity",
+                label = str("equity"),
                 selected = selectedMode == BalanceChartMode.EQUITY,
                 activeBg = colors.gold,
                 activeContent = colors.onAccent,
@@ -543,7 +558,7 @@ private fun BalanceChartModeToggle(
                 modifier = Modifier.testTag("balance_chart_mode_equity")
             )
             BalanceChartModeSegment(
-                label = "Drawdown",
+                label = str("drawdown"),
                 selected = selectedMode == BalanceChartMode.DRAWDOWN,
                 activeBg = colors.loss,
                 activeContent = Color.White,
@@ -762,9 +777,9 @@ fun GainLossGroupedBarChartCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = when (chartMode) {
-                        GainLossChartMode.MONTHLY -> "Gain vs. Loss (Monthly)"
-                        GainLossChartMode.R_DIST -> "R-Multiple Distribution"
-                        GainLossChartMode.MFE -> "MFE vs. Final PnL"
+                        GainLossChartMode.MONTHLY -> str("gain_vs_loss_monthly")
+                        GainLossChartMode.R_DIST -> str("r_multiple_distribution")
+                        GainLossChartMode.MFE -> str("mfe_vs_final_pnl")
                     },
                     style = MaterialTheme.typography.titleMedium,
                     color = colors.textPrimary,
@@ -772,9 +787,9 @@ fun GainLossGroupedBarChartCard(
                 )
                 Text(
                     text = when (chartMode) {
-                        GainLossChartMode.MONTHLY -> "Gross profit vs. gross loss per month"
-                        GainLossChartMode.R_DIST -> "Closed trade frequency by realized R"
-                        GainLossChartMode.MFE -> "Peak unrealized R vs. closed R"
+                        GainLossChartMode.MONTHLY -> str("gain_vs_loss_chart_sub")
+                        GainLossChartMode.R_DIST -> str("r_dist_chart_sub")
+                        GainLossChartMode.MFE -> str("mfe_chart_sub")
                     },
                     style = MaterialTheme.typography.labelMedium,
                     color = colors.textSecondary,
@@ -784,8 +799,8 @@ fun GainLossGroupedBarChartCard(
             when (chartMode) {
                 GainLossChartMode.MONTHLY -> {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        LegendDot(color = colors.profit, label = "Gain")
-                        LegendDot(color = colors.loss, label = "Loss")
+                        LegendDot(color = colors.profit, label = str("gain"))
+                        LegendDot(color = colors.loss, label = str("loss"))
                     }
                 }
                 GainLossChartMode.R_DIST -> {
@@ -802,7 +817,7 @@ fun GainLossGroupedBarChartCard(
                             modifier = Modifier.testTag("r_dist_avg_r_badge")
                         ) {
                             Text(
-                                text = "Avg R: ${Formatters.formatR(avgR)}",
+                                text = strFmt("avg_r_fmt", Formatters.formatR(avgR)),
                                 style = MonoTypography.Tiny.copy(fontWeight = FontWeight.Bold),
                                 color = avgRColor,
                                 modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
@@ -825,7 +840,7 @@ fun GainLossGroupedBarChartCard(
                             modifier = Modifier.testTag("mfe_avg_capture_badge")
                         ) {
                             Text(
-                                text = String.format(Locale.US, "Avg Capture: %.0f%%", avgCapturePct),
+                                text = strFmt("avg_capture_fmt", avgCapturePct),
                                 style = MonoTypography.Tiny.copy(fontWeight = FontWeight.Bold),
                                 color = captureColor,
                                 modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
@@ -858,8 +873,8 @@ fun GainLossGroupedBarChartCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    LegendDot(color = colors.profit.copy(alpha = 0.45f), label = "MFE")
-                    LegendDot(color = colors.profit, label = "Final")
+                    LegendDot(color = colors.profit.copy(alpha = 0.45f), label = str("mode_mfe"))
+                    LegendDot(color = colors.profit, label = str("final_short"))
                 }
             }
         }
@@ -889,13 +904,13 @@ fun GainLossGroupedBarChartCard(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = "Gain: ${Formatters.formatUsd(item.totalGain, true, masked = isPrivacyMode)}",
+                            text = strFmt("gain_colon_fmt", Formatters.formatUsd(item.totalGain, true, masked = isPrivacyMode)),
                             style = MonoTypography.Tiny.copy(fontWeight = FontWeight.SemiBold),
                             color = colors.profit,
                             maxLines = 2
                         )
                         Text(
-                            text = "Loss: ${Formatters.formatUsd(-item.totalLossAbs, masked = isPrivacyMode)}",
+                            text = strFmt("loss_colon_fmt", Formatters.formatUsd(-item.totalLossAbs, masked = isPrivacyMode)),
                             style = MonoTypography.Tiny.copy(fontWeight = FontWeight.SemiBold),
                             color = colors.loss,
                             textAlign = TextAlign.End,
@@ -931,13 +946,13 @@ fun GainLossGroupedBarChartCard(
                         maxLines = 1
                     )
                     Text(
-                        text = "MFE ${Formatters.formatR(pt.peakMfeR)}",
+                        text = strFmt("mfe_space_fmt", Formatters.formatR(pt.peakMfeR)),
                         style = MonoTypography.Tiny.copy(fontWeight = FontWeight.SemiBold),
                         color = colors.profit.copy(alpha = 0.8f),
                         maxLines = 1
                     )
                     Text(
-                        text = "Final ${Formatters.formatR(pt.finalR)}",
+                        text = strFmt("final_space_fmt", Formatters.formatR(pt.finalR)),
                         style = MonoTypography.Tiny.copy(fontWeight = FontWeight.SemiBold),
                         color = finalColor,
                         maxLines = 1
@@ -965,9 +980,9 @@ fun GainLossGroupedBarChartCard(
             EmptyChartPlaceholder(
                 icon = Icons.Default.BarChart,
                 message = when (chartMode) {
-                    GainLossChartMode.MONTHLY -> "No closed monthly trades in this period."
-                    GainLossChartMode.R_DIST -> "No closed trades to plot R-multiple distribution."
-                    GainLossChartMode.MFE -> "Log MTM updates on trades to compare Peak MFE against Final PnL."
+                    GainLossChartMode.MONTHLY -> str("empty_monthly_chart")
+                    GainLossChartMode.R_DIST -> str("empty_r_dist_chart")
+                    GainLossChartMode.MFE -> str("empty_mfe_chart")
                 }
             )
         } else {
@@ -1439,7 +1454,7 @@ private fun GainLossChartModeToggle(
             verticalAlignment = Alignment.CenterVertically
         ) {
             BalanceChartModeSegment(
-                label = "Monthly",
+                label = str("monthly_tab"),
                 selected = selectedMode == GainLossChartMode.MONTHLY,
                 activeBg = colors.gold,
                 activeContent = colors.onAccent,
@@ -1448,7 +1463,7 @@ private fun GainLossChartModeToggle(
                 modifier = Modifier.testTag("gain_loss_chart_mode_monthly")
             )
             BalanceChartModeSegment(
-                label = "R-Dist",
+                label = str("r_dist_tab"),
                 selected = selectedMode == GainLossChartMode.R_DIST,
                 activeBg = colors.gold,
                 activeContent = colors.onAccent,
@@ -1457,7 +1472,7 @@ private fun GainLossChartModeToggle(
                 modifier = Modifier.testTag("gain_loss_chart_mode_r_dist")
             )
             BalanceChartModeSegment(
-                label = "MFE",
+                label = str("mode_mfe"),
                 selected = selectedMode == GainLossChartMode.MFE,
                 activeBg = colors.gold,
                 activeContent = colors.onAccent,
@@ -1480,13 +1495,13 @@ fun StrategyBreakdownChartCard(
 
     TradingCard(modifier = modifier) {
         Text(
-            text = "Strategy Breakdown (Net PnL)",
+            text = str("strategy_breakdown"),
             style = MaterialTheme.typography.titleMedium,
             color = colors.textPrimary,
             maxLines = 2
         )
         Text(
-            text = "Net profit and win rate by trading setup",
+            text = str("strategy_breakdown_sub"),
             style = MaterialTheme.typography.labelMedium,
             color = colors.textSecondary,
             maxLines = 2
@@ -1496,7 +1511,7 @@ fun StrategyBreakdownChartCard(
         if (strategies.isEmpty()) {
             EmptyChartPlaceholder(
                 icon = Icons.Default.Analytics,
-                message = "No strategy data available."
+                message = str("no_strategy_data")
             )
         } else {
             val maxAbs = remember(strategies) {
@@ -1573,13 +1588,13 @@ fun TagBreakdownChartCard(
 
     TradingCard(modifier = modifier.testTag("tag_breakdown_chart_card")) {
         Text(
-            text = "Custom Tag Breakdown (Net PnL)",
+            text = str("custom_tag_breakdown"),
             style = MaterialTheme.typography.titleMedium,
             color = colors.textPrimary,
             maxLines = 2
         )
         Text(
-            text = "Net profit & win rate by custom label · tap to filter",
+            text = str("tag_breakdown_sub"),
             style = MaterialTheme.typography.labelMedium,
             color = colors.textSecondary,
             maxLines = 2
@@ -1589,7 +1604,7 @@ fun TagBreakdownChartCard(
         if (tags.isEmpty()) {
             EmptyChartPlaceholder(
                 icon = Icons.Default.LocalOffer,
-                message = "Add custom tags like 'Trend Following' or 'Mean Reversion' to trades to compare tag performance."
+                message = str("empty_tag_breakdown")
             )
         } else {
             val maxAbs = remember(tags) {
@@ -1699,13 +1714,13 @@ fun PairBreakdownDonutChartCard(
 
     TradingCard(modifier = modifier) {
         Text(
-            text = "Pair Breakdown",
+            text = str("pair_breakdown"),
             style = MaterialTheme.typography.titleMedium,
             color = colors.textPrimary,
             maxLines = 2
         )
         Text(
-            text = "Trade distribution by instrument · tap to inspect",
+            text = str("pair_breakdown_donut_sub"),
             style = MaterialTheme.typography.labelMedium,
             color = colors.textSecondary,
             maxLines = 2
@@ -1715,7 +1730,7 @@ fun PairBreakdownDonutChartCard(
         if (pairs.isEmpty()) {
             EmptyChartPlaceholder(
                 icon = Icons.Default.DonutLarge,
-                message = "No trades logged yet."
+                message = str("no_trades_logged_yet")
             )
         } else {
             val totalCount = remember(pairs) { pairs.sumOf { it.count }.coerceAtLeast(1) }
@@ -1924,7 +1939,7 @@ fun PairBreakdownDonutChartCard(
                                         maxLines = 1
                                     )
                                     Text(
-                                        text = "Trades",
+                                        text = str("trades_title"),
                                         style = MaterialTheme.typography.labelMedium,
                                         color = colors.textSecondary,
                                         maxLines = 1
@@ -2096,18 +2111,19 @@ fun DisciplinePsychologyChartCard(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalTradingColors.current
+    val lang = LocalAppLanguage.current
     var showEmotions by remember { mutableStateOf(false) }
     val activeList = if (showEmotions) emotionStats else ruleStats
 
     TradingCard(modifier = modifier) {
         Text(
-            text = "Rule Discipline & Psychology",
+            text = str("rule_discipline_psychology"),
             style = MaterialTheme.typography.titleMedium,
             color = colors.textPrimary,
             maxLines = 2
         )
         Text(
-            text = "Win rate & PnL impact of following rules",
+            text = str("rule_discipline_chart_sub"),
             style = MaterialTheme.typography.labelMedium,
             color = colors.textSecondary,
             maxLines = 2
@@ -2116,12 +2132,12 @@ fun DisciplinePsychologyChartCard(
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PsychologyTogglePill(
-                label = "Rule Check",
+                label = str("rule_check"),
                 selected = !showEmotions,
                 onClick = { showEmotions = false }
             )
             PsychologyTogglePill(
-                label = "Emotion Before",
+                label = str("emotion_before"),
                 selected = showEmotions,
                 onClick = { showEmotions = true }
             )
@@ -2132,7 +2148,7 @@ fun DisciplinePsychologyChartCard(
         if (activeList.all { it.tradeCount == 0 }) {
             EmptyChartPlaceholder(
                 icon = Icons.Default.Psychology,
-                message = "Close trades to analyze discipline and emotion impact."
+                message = str("empty_psychology_chart")
             )
         } else {
             val animProgress = remember(ruleStats, emotionStats, showEmotions) { Animatable(0f) }
@@ -2163,7 +2179,7 @@ fun DisciplinePsychologyChartCard(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "${stat.label} (${stat.tradeCount})",
+                                text = "${disciplineCategoryLabel(lang, stat.label)} (${stat.tradeCount})",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = colors.textPrimary,
                                 maxLines = 2,
@@ -2265,6 +2281,7 @@ fun ExecutionGradePnlChartCard(
 ) {
     val colors = LocalTradingColors.current
     val isPrivacyMode = LocalPrivacyMode.current
+    val lang = LocalAppLanguage.current
 
     val gradedTrades = remember(closedTrades) {
         closedTrades.filter { it.status != TradeStatus.RUN.name && it.grade in 1..10 }
@@ -2278,7 +2295,7 @@ fun ExecutionGradePnlChartCard(
         }
     }
 
-    val buckets = remember(gradedTrades) {
+    val buckets = remember(gradedTrades, lang) {
         fun buildBucket(key: String, label: String, matching: List<TradeEntity>): ExecutionGradeBucketStat {
             val wins = matching.count { t ->
                 t.status == TradeStatus.TP.name || (t.status == TradeStatus.CLOSE.name && t.pnlDollar > 0.0)
@@ -2296,9 +2313,9 @@ fun ExecutionGradePnlChartCard(
             )
         }
         listOf(
-            buildBucket("a", "A-Grade (8–10)", gradedTrades.filter { it.grade >= 8 }),
-            buildBucket("b", "B-Grade (5–7)", gradedTrades.filter { it.grade in 5..7 }),
-            buildBucket("c", "C-Grade (1–4)", gradedTrades.filter { it.grade in 1..4 })
+            buildBucket("a", tr(lang, "a_grade_bucket"), gradedTrades.filter { it.grade >= 8 }),
+            buildBucket("b", tr(lang, "b_grade_bucket"), gradedTrades.filter { it.grade in 5..7 }),
+            buildBucket("c", tr(lang, "c_grade_bucket"), gradedTrades.filter { it.grade in 1..4 })
         )
     }
 
@@ -2310,13 +2327,13 @@ fun ExecutionGradePnlChartCard(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Execution Grade vs. PnL",
+                    text = str("execution_grade_vs_pnl"),
                     style = MaterialTheme.typography.titleMedium,
                     color = colors.textPrimary,
                     maxLines = 2
                 )
                 Text(
-                    text = "Win rate, avg R & net PnL by setup grade",
+                    text = str("grade_chart_sub"),
                     style = MaterialTheme.typography.labelMedium,
                     color = colors.textSecondary,
                     maxLines = 2
@@ -2350,7 +2367,7 @@ fun ExecutionGradePnlChartCard(
         if (gradedTrades.isEmpty()) {
             EmptyChartPlaceholder(
                 icon = Icons.Default.Star,
-                message = "Close graded trades to see how execution quality drives your PnL."
+                message = str("empty_grade_chart")
             )
         } else {
             val animProgress = remember(buckets) { Animatable(0f) }
@@ -2426,7 +2443,7 @@ fun ExecutionGradePnlChartCard(
                                     maxLines = 1
                                 )
                                 Text(
-                                    text = "Avg ${Formatters.formatR(stat.avgR)}",
+                                    text = strFmt("avg_space_fmt", Formatters.formatR(stat.avgR)),
                                     style = MonoTypography.Tiny.copy(fontWeight = FontWeight.SemiBold),
                                     color = when {
                                         stat.avgR > 0.0 -> colors.profit
@@ -2437,7 +2454,7 @@ fun ExecutionGradePnlChartCard(
                                 )
                             } else {
                                 Text(
-                                    text = "No trades",
+                                    text = str("no_trades"),
                                     style = MonoTypography.Tiny,
                                     color = colors.textMuted,
                                     maxLines = 1
@@ -2501,6 +2518,7 @@ fun SessionPerformanceChartCard(
 ) {
     val colors = LocalTradingColors.current
     val isPrivacyMode = LocalPrivacyMode.current
+    val lang = LocalAppLanguage.current
     val haptics = LocalHapticFeedback.current
     var breakdownMode by remember { mutableStateOf(SessionBreakdownMode.SESSION) }
     val isDayMode = breakdownMode == SessionBreakdownMode.DAY
@@ -2509,7 +2527,7 @@ fun SessionPerformanceChartCard(
         Formatters.sessionTimezoneBadge(sessionTimezone)
     }
 
-    val weekdayStats = remember(closedTrades, sessionTimezone) {
+    val weekdayStats = remember(closedTrades, sessionTimezone, lang) {
         val tz = if (sessionTimezone.equals("UTC", ignoreCase = true)) {
             TimeZone.getTimeZone("UTC")
         } else {
@@ -2532,7 +2550,7 @@ fun SessionPerformanceChartCard(
             }
             WeekdayPerformanceStat(
                 calendarDayOfWeek = calDay,
-                shortLabel = shortLabel,
+                shortLabel = weekdayShortLabel(lang, calDay, shortLabel),
                 tradeCount = matching.size,
                 winRate = if (wins + losses > 0) (wins.toDouble() / (wins + losses)) * 100.0 else 0.0,
                 netPnl = matching.sumOf { it.pnlDollar }
@@ -2550,16 +2568,16 @@ fun SessionPerformanceChartCard(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = if (isDayMode) "Day-of-Week Performance" else "Trading Session Performance",
+                    text = if (isDayMode) str("day_of_week_performance") else str("trading_session_performance"),
                     style = MaterialTheme.typography.titleMedium,
                     color = colors.textPrimary,
                     maxLines = 2
                 )
                 Text(
                     text = if (isDayMode) {
-                        "Win rate & net PnL by $tzBadge entry weekday"
+                        strFmt("day_perf_sub_fmt", tzBadge)
                     } else {
-                        "Win rate & net PnL by $tzBadge entry session"
+                        strFmt("session_perf_sub_fmt", tzBadge)
                     },
                     style = MaterialTheme.typography.labelMedium,
                     color = colors.textSecondary,
@@ -2603,9 +2621,9 @@ fun SessionPerformanceChartCard(
             EmptyChartPlaceholder(
                 icon = Icons.Default.Schedule,
                 message = if (isDayMode) {
-                    "Close trades to analyze performance across Monday through Sunday."
+                    str("empty_day_perf")
                 } else {
-                    "Close trades to analyze performance across Asia, London, New York, and Off-Session hours."
+                    str("empty_session_perf")
                 }
             )
         } else {
@@ -2655,7 +2673,7 @@ fun SessionPerformanceChartCard(
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = stat.label,
+                                            text = sessionDisplayLabel(lang, stat.label),
                                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                                             color = if (hasTrades) colors.textPrimary else colors.textSecondary,
                                             maxLines = 2
@@ -2678,7 +2696,7 @@ fun SessionPerformanceChartCard(
                                             maxLines = 1
                                         )
                                         Text(
-                                            text = if (hasTrades) String.format(Locale.US, "%.0f%% WR", stat.winRate) else "No trades",
+                                            text = if (hasTrades) String.format(Locale.US, "%.0f%% WR", stat.winRate) else str("no_trades"),
                                             style = MonoTypography.Tiny,
                                             color = if (hasTrades) colors.gold else colors.textMuted,
                                             maxLines = 1
@@ -2759,7 +2777,7 @@ fun SessionPerformanceChartCard(
                                             text = if (hasTrades) {
                                                 "(${stat.tradeCount})"
                                             } else {
-                                                "No trades"
+                                                str("no_trades")
                                             },
                                             style = MonoTypography.Tiny,
                                             color = colors.textMuted,
@@ -2836,7 +2854,7 @@ private fun SessionBreakdownModeToggle(
             verticalAlignment = Alignment.CenterVertically
         ) {
             BalanceChartModeSegment(
-                label = "Session",
+                label = str("session_tab"),
                 selected = selectedMode == SessionBreakdownMode.SESSION,
                 activeBg = colors.gold,
                 activeContent = colors.onAccent,
@@ -2844,7 +2862,7 @@ private fun SessionBreakdownModeToggle(
                 modifier = Modifier.testTag("session_chart_mode_session")
             )
             BalanceChartModeSegment(
-                label = "Day",
+                label = str("day_tab"),
                 selected = selectedMode == SessionBreakdownMode.DAY,
                 activeBg = colors.gold,
                 activeContent = colors.onAccent,
@@ -2868,6 +2886,7 @@ fun MonthlyPnlCalendarHeatmapCard(
     val colors = LocalTradingColors.current
     val isPrivacyMode = LocalPrivacyMode.current
     val displayCurrency = Formatters.displayCurrency
+    val lang = LocalAppLanguage.current
     var selectedDay by remember(year, monthZeroBased) { mutableStateOf<Int?>(null) }
 
     val calendarMetrics = remember(year, monthZeroBased) {
@@ -2886,8 +2905,8 @@ fun MonthlyPnlCalendarHeatmapCard(
         Formatters.formatMonthYear(year, monthZeroBased)
     }
     val monthNet = remember(dayCells) { dayCells.values.sumOf { it.pnlDollar } }
-    val monthNetText = remember(monthNet, isPrivacyMode, displayCurrency) {
-        "Net: ${Formatters.formatUsd(monthNet, showSign = true, masked = isPrivacyMode)}"
+    val monthNetText = remember(monthNet, isPrivacyMode, displayCurrency, lang) {
+        trFmt(lang, "net_colon_fmt", Formatters.formatUsd(monthNet, showSign = true, masked = isPrivacyMode))
     }
     val formattedCellValues = remember(dayCells, isPrivacyMode, displayCurrency) {
         dayCells.mapValues { Formatters.formatCompactUsd(it.value.pnlDollar, masked = isPrivacyMode) }
@@ -2908,7 +2927,7 @@ fun MonthlyPnlCalendarHeatmapCard(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Monthly PnL Calendar",
+                    text = str("monthly_pnl_calendar"),
                     style = MaterialTheme.typography.titleMedium,
                     color = colors.textPrimary,
                     maxLines = 2
@@ -2939,7 +2958,7 @@ fun MonthlyPnlCalendarHeatmapCard(
         Spacer(Modifier.height(10.dp))
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            WEEK_HEADERS.forEach { h ->
+            calendarWeekHeaders(lang).forEach { h ->
                 Text(
                     text = h,
                     style = MonoTypography.Tiny,
@@ -3046,9 +3065,9 @@ fun MonthlyPnlCalendarHeatmapCard(
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                LegendDot(color = colors.profit, label = "Profit")
-                LegendDot(color = colors.loss, label = "Loss")
-                LegendDot(color = colors.gold, label = "Breakeven")
+                LegendDot(color = colors.profit, label = str("profit"))
+                LegendDot(color = colors.loss, label = str("loss"))
+                LegendDot(color = colors.gold, label = str("breakeven"))
             }
         }
 
@@ -3068,14 +3087,14 @@ fun MonthlyPnlCalendarHeatmapCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Day $selectedDay · $monthTitle",
+                        text = strFmt("day_month_fmt", selectedDay!!, monthTitle),
                         style = MaterialTheme.typography.labelMedium,
                         color = colors.textPrimary,
                         maxLines = 2,
                         modifier = Modifier.weight(1f)
                     )
                     Text(
-                        text = if (cell != null) "${Formatters.formatUsd(cell.pnlDollar, true, masked = isPrivacyMode)} (${cell.tradeCount})" else "No closed trades",
+                        text = if (cell != null) "${Formatters.formatUsd(cell.pnlDollar, true, masked = isPrivacyMode)} (${cell.tradeCount})" else str("no_closed_trades"),
                         style = MonoTypography.Small.copy(fontWeight = FontWeight.Bold),
                         color = when {
                             cell == null -> colors.textSecondary

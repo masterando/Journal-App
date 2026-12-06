@@ -53,6 +53,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.TradeTagCodec
+import com.example.ui.LocalAppLanguage
+import com.example.ui.isIndonesian
+import com.example.ui.str
 import com.example.ui.theme.LocalTradingColors
 import com.example.ui.theme.MonoTypography
 
@@ -108,6 +111,8 @@ fun TradeTagsPickerSection(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalTradingColors.current
+    val lang = LocalAppLanguage.current
+    val id = isIndonesian(lang)
     val haptics = LocalHapticFeedback.current
     var newTagInput by remember { mutableStateOf("") }
 
@@ -154,14 +159,14 @@ fun TradeTagsPickerSection(
                     modifier = Modifier.size(15.dp)
                 )
                 Text(
-                    text = stringResource(R.string.label_custom_tags),
+                    text = str("custom_tags"),
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = colors.textSecondary
                 )
             }
             if (selectedTags.isNotEmpty()) {
                 Text(
-                    text = "${selectedTags.size} selected",
+                    text = if (id) "${selectedTags.size} dipilih" else "${selectedTags.size} selected",
                     style = MonoTypography.Tiny.copy(fontWeight = FontWeight.SemiBold),
                     color = colors.gold,
                     maxLines = 1
@@ -229,7 +234,7 @@ fun TradeTagsPickerSection(
                 label = "",
                 value = newTagInput,
                 onValueChange = { newTagInput = it },
-                placeholder = stringResource(R.string.placeholder_custom_tag),
+                placeholder = if (id) "Tambah tag (mis. Trend Following)" else "Add tag (e.g., Trend Following)",
                 keyboardOptions = KeyboardOptions(
                     capitalization = KeyboardCapitalization.Words,
                     imeAction = ImeAction.Done
@@ -256,12 +261,12 @@ fun TradeTagsPickerSection(
             ) {
                 Icon(
                     imageVector = Icons.Default.Add,
-                    contentDescription = stringResource(R.string.cd_add_tag),
+                    contentDescription = if (id) "Tambah tag kustom" else "Add custom tag",
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(Modifier.width(4.dp))
                 Text(
-                    text = "Add",
+                    text = str("add"),
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                     maxLines = 1
                 )

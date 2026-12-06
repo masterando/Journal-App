@@ -102,8 +102,14 @@ import com.example.data.RuleItemEntity
 import com.example.domain.AnalyticsEngine
 import com.example.domain.RiskGuardrailsState
 import com.example.ui.Formatters
+import com.example.ui.LocalAppLanguage
 import com.example.ui.LocalPrivacyMode
 import com.example.ui.components.clearFocusOnTapOutside
+import com.example.ui.marketTypeLabel
+import com.example.ui.str
+import com.example.ui.strFmt
+import com.example.ui.tr
+import com.example.ui.trFmt
 import com.example.ui.theme.LocalTradingColors
 import com.example.ui.theme.MonoTypography
 import kotlinx.coroutines.delay
@@ -179,7 +185,16 @@ fun RulesScreen(
         }
     }
 
-    val activeAlertCount = guardrails.alerts.size + if (isCooldownActive) 1 else 0
+    val activeAlertCount = remember(guardrails.alerts, isCooldownActive) {
+        guardrails.alerts.size + if (isCooldownActive) 1 else 0
+    }
+    val dailyBoundsLabel = remember(guardrails.dailyLossLimitPct, guardrails.dailyProfitLimitPct) {
+        formatCompactLimitBadge(guardrails.dailyLossLimitPct, guardrails.dailyProfitLimitPct)
+    }
+    val weeklyBoundsLabel = remember(guardrails.weeklyLossLimitPct, guardrails.weeklyProfitLimitPct) {
+        formatCompactLimitBadge(guardrails.weeklyLossLimitPct, guardrails.weeklyProfitLimitPct)
+    }
+    val checklistMarketOptions = remember { listOf(MarketType.FUTURE, MarketType.SPOT) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -218,7 +233,7 @@ fun RulesScreen(
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
-                                text = "DISCIPLINE PROTOCOL",
+                                text = str("discipline_protocol"),
                                 style = MonoTypography.Small.copy(fontWeight = FontWeight.Bold),
                                 color = colors.loss,
                                 maxLines = 2,
@@ -247,9 +262,9 @@ fun RulesScreen(
                                 modifier = Modifier.padding(top = 10.dp, bottom = 4.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                WarningBullet("Do not trade right after a big win or a big loss; take a few days off.")
-                                WarningBullet("Every item must be checked! If even 1 rule is unchecked, DO NOT take the position.")
-                                WarningBullet("Maximum ${guardrails.maxTradesPerDay} positions per day.")
+                                WarningBullet(str("rule_bullet_1"))
+                                WarningBullet(str("rule_bullet_2"))
+                                WarningBullet(strFmt("rule_bullet_3", guardrails.maxTradesPerDay))
                             }
                         }
                     }
@@ -280,7 +295,7 @@ fun RulesScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Risk Limit",
+                        text = str("risk_limit"),
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = colors.textPrimary,
                         maxLines = 1
@@ -294,7 +309,7 @@ fun RulesScreen(
                         )
                     ) {
                         Text(
-                            text = if (activeAlertCount == 0) "SAFE" else "$activeAlertCount ALERT",
+                            text = if (activeAlertCount == 0) str("safe") else "$activeAlertCount ${str("alert")}",
                             style = MonoTypography.Tiny.copy(fontWeight = FontWeight.Bold),
                             color = if (activeAlertCount == 0) colors.profit else colors.loss,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -345,11 +360,8 @@ fun RulesScreen(
                                 .height(IntrinsicSize.Min)
                         ) {
                             GuardrailPercentTile(
-                                title = "DAILY PNL",
-                                boundsLabel = formatCompactLimitBadge(
-                                    guardrails.dailyLossLimitPct,
-                                    guardrails.dailyProfitLimitPct
-                                ),
+                                title = str("daily_pnl"),
+                                boundsLabel = dailyBoundsLabel,
                                 currentPercent = guardrails.dailyPnlPercent,
                                 currentDollar = guardrails.dailyPnlDollar,
                                 lossLimitPercent = guardrails.dailyLossLimitPct,
@@ -366,11 +378,8 @@ fun RulesScreen(
                                 color = gridDividerColor
                             )
                             GuardrailPercentTile(
-                                title = "WEEKLY PNL",
-                                boundsLabel = formatCompactLimitBadge(
-                                    guardrails.weeklyLossLimitPct,
-                                    guardrails.weeklyProfitLimitPct
-                                ),
+                                title = str("weekly_pnl"),
+                                boundsLabel = weeklyBoundsLabel,
                                 currentPercent = guardrails.weeklyPnlPercent,
                                 currentDollar = guardrails.weeklyPnlDollar,
                                 lossLimitPercent = guardrails.weeklyLossLimitPct,
@@ -394,7 +403,7 @@ fun RulesScreen(
                                 .height(IntrinsicSize.Min)
                         ) {
                             GuardrailCountBar(
-                                title = "ACTIVE FUTURES",
+                                title = str("active_futures"),
                                 current = guardrails.activeFuturesThisMonth,
                                 max = guardrails.maxActiveFutures,
                                 onClick = openRiskGuardrails,
@@ -409,7 +418,7 @@ fun RulesScreen(
                                 color = gridDividerColor
                             )
                             GuardrailCountBar(
-                                title = "TRADES TODAY",
+                                title = str("trades_today"),
                                 current = guardrails.tradesToday,
                                 max = guardrails.maxTradesPerDay,
                                 onClick = openRiskGuardrails,
@@ -470,7 +479,7 @@ fun RulesScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "Pre-Trade Checklist",
+                                text = str("pre_trade_checklist"),
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 color = colors.textPrimary,
                                 maxLines = 1,
@@ -495,7 +504,7 @@ fun RulesScreen(
                                         )
                                     }
                                     Text(
-                                        text = if (allChecked) "$checkedCount/${activeMarketRules.size} · Ready" else "$checkedCount/${activeMarketRules.size}",
+                                        text = if (allChecked) strFmt("ready_fmt", checkedCount, activeMarketRules.size) else "$checkedCount/${activeMarketRules.size}",
                                         style = MonoTypography.Tiny.copy(fontWeight = FontWeight.Bold),
                                         color = statusPillFg,
                                         maxLines = 1
@@ -529,7 +538,7 @@ fun RulesScreen(
                                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    listOf(MarketType.FUTURE, MarketType.SPOT).forEach { market ->
+                                    checklistMarketOptions.forEach { market ->
                                         val isSelected = selectedChecklistMarket == market
                                         Surface(
                                             onClick = {
@@ -637,7 +646,7 @@ fun RulesScreen(
                                     )
                                     Spacer(Modifier.width(3.dp))
                                     Text(
-                                        text = "Add",
+                                        text = str("add"),
                                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                         maxLines = 1
                                     )
@@ -669,7 +678,7 @@ fun RulesScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "Tap + Add to build your ${selectedChecklistMarket.label} checklist.",
+                                text = strFmt("no_rules_configured_sub", marketTypeLabel(LocalAppLanguage.current, selectedChecklistMarket)),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.textSecondary
                             )
@@ -750,7 +759,7 @@ fun RulesScreen(
                                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
                                         ) {
                                             Text(
-                                                text = "All Rules Passed · Log ${primaryMarket.label} →",
+                                                text = strFmt("all_rules_passed_log", marketTypeLabel(LocalAppLanguage.current, primaryMarket)) + " →",
                                                 style = MaterialTheme.typography.labelLarge.copy(
                                                     fontWeight = FontWeight.Bold,
                                                     fontSize = 12.5.sp
@@ -776,7 +785,7 @@ fun RulesScreen(
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 Text(
-                                                    text = secondaryMarket.label,
+                                                    text = marketTypeLabel(LocalAppLanguage.current, secondaryMarket),
                                                     style = MaterialTheme.typography.labelLarge.copy(
                                                         fontWeight = FontWeight.SemiBold,
                                                         fontSize = 12.5.sp
@@ -805,7 +814,7 @@ fun RulesScreen(
                                             modifier = Modifier.size(16.dp)
                                         )
                                         Text(
-                                            text = "Checklist 100%, but Risk Limit alert is active",
+                                            text = str("checklist_passed_risk_alert"),
                                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                                             color = colors.loss
                                         )
@@ -858,22 +867,16 @@ fun RuleEditorOverlay(
     }
     var ruleText by remember(stateKey) { mutableStateOf(initialText) }
 
+    val lang = LocalAppLanguage.current
     val title = when (request) {
-        is RuleEditorRequest.Add -> "Add ${request.marketType.label} Rule"
-        is RuleEditorRequest.Edit -> "Edit Rule"
+        is RuleEditorRequest.Add -> strFmt("add_market_rule_fmt", marketTypeLabel(lang, request.marketType))
+        is RuleEditorRequest.Edit -> str("edit_rule")
     }
     val confirmLabel = when (request) {
-        is RuleEditorRequest.Add -> "Add Rule"
-        is RuleEditorRequest.Edit -> "Save"
+        is RuleEditorRequest.Add -> str("add_rule")
+        is RuleEditorRequest.Edit -> str("save")
     }
-    val placeholderText = when (request) {
-        is RuleEditorRequest.Add -> if (request.marketType == MarketType.FUTURE) {
-            "e.g., Check economic calendar for CPI/FOMC"
-        } else {
-            "e.g., Confirm HTF key support & BTC structure"
-        }
-        is RuleEditorRequest.Edit -> "Enter rule description"
-    }
+    val placeholderText = str("rule_placeholder")
 
     val submitRule: () -> Unit = {
         val trimmed = ruleText.trim()
@@ -963,7 +966,7 @@ fun RuleEditorOverlay(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = "Rule Description",
+                        text = str("rule_description"),
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
                         color = colors.textMuted
                     )
@@ -1025,7 +1028,7 @@ fun RuleEditorOverlay(
                             .testTag("rule_editor_cancel_button")
                     ) {
                         Text(
-                            text = "Cancel",
+                            text = str("cancel"),
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                             color = colors.textSecondary,
                             maxLines = 1
@@ -1111,13 +1114,21 @@ private fun CooldownCountdownBanner(
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
-                        text = "COOL-DOWN ACTIVE",
+                        text = str("cooldown_active"),
                         style = MonoTypography.Small.copy(fontWeight = FontWeight.Bold),
                         color = colors.loss,
                         maxLines = 2
                     )
+                    val lang = LocalAppLanguage.current
+                    val cooldownSubText = remember(consecutiveLosses, lang) {
+                        if (lang == "ID") {
+                            "$consecutiveLosses rugi beruntun terdeteksi. Menjauh dari chart hingga timer selesai."
+                        } else {
+                            "$consecutiveLosses consecutive losses detected. Step away from charts until timer ends."
+                        }
+                    }
                     Text(
-                        text = "$consecutiveLosses consecutive losses detected. Step away from charts until timer ends.",
+                        text = cooldownSubText,
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.textPrimary,
                         maxLines = 3
@@ -1367,12 +1378,24 @@ private fun GuardrailPercentTile(
 ) {
     val colors = LocalTradingColors.current
     val isPrivacyMode = LocalPrivacyMode.current
+    val displayCurrency = Formatters.displayCurrency
+    val idrRate = Formatters.idrRate
     val interactionSource = remember { MutableInteractionSource() }
     val isLoss = currentPercent < 0.0
-    val activeLimit = (if (isLoss) lossLimitPercent else profitLimitPercent).coerceAtLeast(0.1)
-    val ratio = (abs(currentPercent) / activeLimit).toFloat().coerceIn(0f, 1f)
+    val activeLimit = remember(isLoss, lossLimitPercent, profitLimitPercent) {
+        (if (isLoss) lossLimitPercent else profitLimitPercent).coerceAtLeast(0.1)
+    }
+    val ratio = remember(currentPercent, activeLimit) {
+        (abs(currentPercent) / activeLimit).toFloat().coerceIn(0f, 1f)
+    }
     val isApproachingOrBreached = isLoss && ratio >= 0.7f
     val isBreached = isLoss && ratio >= 1f
+    val percentText = remember(currentPercent) {
+        Formatters.formatPercent(currentPercent, showSign = true)
+    }
+    val dollarText = remember(currentDollar, displayCurrency, idrRate, isPrivacyMode) {
+        Formatters.formatUsd(currentDollar, showSign = true, masked = isPrivacyMode)
+    }
     val barColor = when {
         isApproachingOrBreached -> colors.loss
         isLoss -> colors.loss.copy(alpha = 0.85f)
@@ -1446,7 +1469,7 @@ private fun GuardrailPercentTile(
             // Middle: Large bold metric + dollar sub-readout
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = Formatters.formatPercent(currentPercent, showSign = true),
+                    text = percentText,
                     style = MonoTypography.Large.copy(
                         fontSize = 22.sp,
                         lineHeight = 26.sp,
@@ -1457,7 +1480,7 @@ private fun GuardrailPercentTile(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = Formatters.formatUsd(currentDollar, showSign = true, masked = isPrivacyMode),
+                    text = dollarText,
                     style = MonoTypography.Tiny.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Medium),
                     color = colors.textSecondary,
                     maxLines = 1
@@ -1493,9 +1516,16 @@ private fun GuardrailCountBar(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalTradingColors.current
+    val lang = LocalAppLanguage.current
     val interactionSource = remember { MutableInteractionSource() }
-    val ratio = (current.toFloat() / max.coerceAtLeast(1)).coerceIn(0f, 1f)
+    val ratio = remember(current, max) {
+        (current.toFloat() / max.coerceAtLeast(1)).coerceIn(0f, 1f)
+    }
     val isBreached = current >= max
+    val countText = remember(current, max) { "$current / $max" }
+    val remainingText = remember(current, max, isBreached, lang) {
+        if (isBreached) tr(lang, "limit_reached") else trFmt(lang, "remaining_fmt", (max - current).coerceAtLeast(0))
+    }
     val tint = when {
         isBreached -> colors.loss
         current == max - 1 -> colors.gold
@@ -1552,7 +1582,7 @@ private fun GuardrailCountBar(
             // Middle: Large bold metric + remaining count
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = "$current / $max",
+                    text = countText,
                     style = MonoTypography.Large.copy(
                         fontSize = 22.sp,
                         lineHeight = 26.sp,
@@ -1563,7 +1593,7 @@ private fun GuardrailCountBar(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = if (isBreached) "Limit reached" else "${(max - current).coerceAtLeast(0)} remaining",
+                    text = remainingText,
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
                     color = colors.textSecondary,
                     maxLines = 1

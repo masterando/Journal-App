@@ -47,6 +47,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.ui.LocalAppLanguage
+import com.example.ui.isIndonesian
 import com.example.ui.theme.LocalTradingColors
 
 @Composable
@@ -58,6 +60,8 @@ fun AuthScreen(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalTradingColors.current
+    val lang = LocalAppLanguage.current
+    val id = isIndonesian(lang)
     val backdropInteraction = remember { MutableInteractionSource() }
 
     Box(
@@ -92,7 +96,7 @@ fun AuthScreen(
             Spacer(Modifier.height(18.dp))
 
             Text(
-                text = "Journal",
+                text = if (id) "Jurnal" else "Journal",
                 style = MaterialTheme.typography.headlineSmall.copy(
                     fontSize = 26.sp,
                     fontWeight = FontWeight.Bold,
@@ -105,7 +109,7 @@ fun AuthScreen(
             Spacer(Modifier.height(8.dp))
 
             Text(
-                text = "Track trades, enforce risk limits & review with AI",
+                text = if (id) "Catat trade, patuhi batas risiko & tinjau bersama AI" else "Track trades, enforce risk limits & review with AI",
                 style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
                 color = colors.textSecondary,
                 textAlign = TextAlign.Center,
@@ -163,7 +167,7 @@ fun AuthScreen(
                     ) {
                         GoogleGMark(modifier = Modifier.size(18.dp))
                         Text(
-                            text = "Continue with Google",
+                            text = if (id) "Lanjutkan dengan Google" else "Continue with Google",
                             style = MaterialTheme.typography.labelLarge.copy(
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold
@@ -184,7 +188,7 @@ fun AuthScreen(
                     .testTag("auth_continue_guest_button")
             ) {
                 Text(
-                    text = "Continue offline without account",
+                    text = if (id) "Lanjutkan offline tanpa akun" else "Continue offline without account",
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
                     color = colors.textMuted,
                     textAlign = TextAlign.Center
