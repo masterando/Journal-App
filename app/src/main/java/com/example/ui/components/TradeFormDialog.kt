@@ -6,21 +6,28 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,15 +37,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.CalendarMonth
@@ -46,7 +55,6 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -57,7 +65,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -75,14 +82,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -93,11 +109,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
-import com.example.R
 import com.example.data.AccountEntity
+import com.example.data.AppDatabase
 import com.example.data.EmotionAfterPresets
 import com.example.data.EmotionBeforePresets
 import com.example.data.MarketType
+import com.example.data.PartialExitEntity
 import com.example.data.RuleCheckStatus
 import com.example.data.StrategyEntity
 import com.example.data.TradeEntity
@@ -111,10 +128,10 @@ import com.example.domain.VoiceNoteTranscriber
 import com.example.domain.VoiceTranscriptionState
 import com.example.ui.Formatters
 import com.example.ui.LocalAppLanguage
+import com.example.ui.LocalPrivacyMode
 import com.example.ui.disciplineCategoryLabel
 import com.example.ui.formatAccountDisplayName
 import com.example.ui.isIndonesian
-import com.example.ui.marketTypeLabel
 import com.example.ui.ruleCheckLabel
 import com.example.ui.str
 import com.example.ui.theme.LocalTradingColors
@@ -124,7 +141,71 @@ import java.io.File
 import java.util.Locale
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalLayoutApi::class)
+private val FormScreenBg = Color(0xFF09090B)
+private val FormFieldBg = Color(0xFF111115)
+private val FormTabContainerBg = Color(0xFF141418)
+private val FormPillInactiveBg = Color(0xFF16161B)
+private val FormBorderSubtle = Color.White.copy(alpha = 0.08f)
+private val FormDividerSubtle = Color.White.copy(alpha = 0.06f)
+private val FormCrispWhite = Color(0xFFF4F4F5)
+private val FormDarkText = Color(0xFF09090B)
+private val FormMutedText = Color(0xFFA1A1AA)
+private val FormPlaceholderText = Color(0xFF52525B)
+
+private val FALLBACK_FUTURE_RECOMMENDED = listOf("BTCUSDT.P", "ETHUSDT.P", "SOLUSDT.P")
+private val FALLBACK_SPOT_RECOMMENDED = listOf("BTCUSDT", "ETHUSDT", "SOLUSDT")
+
+private fun normalizeMarketPairForRecommendation(raw: String, marketType: MarketType): String {
+    val cleaned = raw.trim().uppercase(Locale.US)
+        .replace("/", "")
+        .replace("-", "")
+        .replace(" ", "")
+    if (cleaned.isEmpty()) return ""
+    val withoutP = if (cleaned.endsWith(".P")) cleaned.removeSuffix(".P") else cleaned
+    val withUsdt = when {
+        withoutP.endsWith("USDT") && withoutP.length > 4 -> withoutP
+        withoutP.endsWith("USD") && withoutP.length > 3 -> withoutP.removeSuffix("USD") + "USDT"
+        else -> "${withoutP}USDT"
+    }
+    return if (marketType == MarketType.FUTURE) "$withUsdt.P" else withUsdt
+}
+
+private fun topRecommendedPairsForMarket(
+    trades: List<TradeEntity>,
+    marketType: MarketType
+): List<String> {
+    val fallback = if (marketType == MarketType.FUTURE) {
+        FALLBACK_FUTURE_RECOMMENDED
+    } else {
+        FALLBACK_SPOT_RECOMMENDED
+    }
+    val counts = LinkedHashMap<String, Int>()
+    val latestTime = HashMap<String, Long>()
+    trades.asSequence()
+        .filter { it.marketType == marketType.name }
+        .forEach { trade ->
+            val norm = normalizeMarketPairForRecommendation(trade.pair, marketType)
+            if (norm.isNotEmpty()) {
+                counts[norm] = (counts[norm] ?: 0) + 1
+                val prev = latestTime[norm] ?: 0L
+                if (trade.openTimeMillis > prev) latestTime[norm] = trade.openTimeMillis
+            }
+        }
+    val ranked = counts.entries
+        .sortedWith(
+            compareByDescending<Map.Entry<String, Int>> { it.value }
+                .thenByDescending { latestTime[it.key] ?: 0L }
+        )
+        .map { it.key }
+        .take(3)
+    val result = ranked.toMutableList()
+    for (fb in fallback) {
+        if (result.size >= 3) break
+        if (fb !in result) result.add(fb)
+    }
+    return result.take(3)
+}
+
 @Composable
 fun TradeFormDialog(
     marketType: MarketType,
@@ -148,6 +229,7 @@ fun TradeFormDialog(
     val lang = LocalAppLanguage.current
     val id = isIndonesian(lang)
     val context = LocalContext.current
+    val isPrivacyMode = LocalPrivacyMode.current
     val isFuture = marketType == MarketType.FUTURE
     val isEditing = existingTrade != null
 
@@ -157,6 +239,16 @@ fun TradeFormDialog(
 
     DisposableEffect(voiceTranscriber) {
         onDispose { voiceTranscriber.release() }
+    }
+
+    var historyTrades by remember { mutableStateOf<List<TradeEntity>>(emptyList()) }
+    LaunchedEffect(marketType) {
+        historyTrades = runCatching {
+            AppDatabase.getInstance(context).tradeDao().getAllOnce()
+        }.getOrDefault(emptyList())
+    }
+    val recommendedPairs = remember(historyTrades, marketType) {
+        topRecommendedPairsForMarket(historyTrades, marketType)
     }
 
     val initialAccountId = existingTrade?.accountId ?: accounts.firstOrNull()?.id ?: 1L
@@ -230,9 +322,9 @@ fun TradeFormDialog(
     var lessonLearned by remember { mutableStateOf(existingTrade?.lessonLearned ?: "") }
     var screenshotPath by remember { mutableStateOf(existingTrade?.screenshotPath) }
     var afterScreenshotPath by remember { mutableStateOf(existingTrade?.afterScreenshotPath) }
-    var chartLink by remember { mutableStateOf(existingTrade?.chartLink ?: "") }
+    val preservedChartLink = remember(existingTrade?.id) { existingTrade?.chartLink ?: "" }
 
-    // Smart default tab: Setup & Risk (0) for new trades; Outcome (2) when editing an open RUN trade, otherwise Setup & Risk (0)
+    // Smart default tab: Setup & Risk (0) for new trades; Outcome (2) when editing an open RUN trade
     var selectedTab by remember {
         mutableIntStateOf(
             if (existingTrade != null && TradeStatus.fromString(existingTrade.status) == TradeStatus.RUN) 2 else 0
@@ -248,81 +340,149 @@ fun TradeFormDialog(
 
     var showOpenDatePicker by remember { mutableStateOf(false) }
     var showCloseDatePicker by remember { mutableStateOf(false) }
-    var showAddAccountDialog by remember { mutableStateOf(false) }
-    var showAddStrategyDialog by remember { mutableStateOf(false) }
     var accountDropdownExpanded by remember { mutableStateOf(false) }
     var strategyDropdownExpanded by remember { mutableStateOf(false) }
-    var ruleCheckDropdownExpanded by remember { mutableStateOf(false) }
     var pairError by remember { mutableStateOf(false) }
     var pendingTradeToSave by remember { mutableStateOf<TradeEntity?>(null) }
     var disciplineViolations by remember { mutableStateOf<List<String>>(emptyList()) }
 
-    val calcResult = remember(balanceText, riskPercentText, side, entryText, slText, tpText, leverageText, marketType, defaultRiskPercent) {
+    var existingPartials by remember(existingTrade?.id) {
+        mutableStateOf<List<PartialExitEntity>>(emptyList())
+    }
+    LaunchedEffect(existingTrade?.id) {
+        val tradeId = existingTrade?.id ?: 0L
+        existingPartials = if (tradeId > 0L) {
+            runCatching {
+                AppDatabase.getInstance(context).partialExitDao().getByTradeId(tradeId)
+            }.getOrDefault(emptyList())
+        } else {
+            emptyList()
+        }
+    }
+    val bookedPartialPnl = remember(existingPartials) {
+        existingPartials.sumOf { it.realizedPnlDollar }
+    }
+    val remainingPct = remember(existingPartials) {
+        RiskCalculator.remainingPositionPercent(existingPartials)
+    }
+
+    val calcResult = remember(
+        balanceText,
+        riskPercentText,
+        side,
+        entryText,
+        slText,
+        tpText,
+        leverageText,
+        marketType,
+        defaultRiskPercent,
+        existingTrade?.isBreakevenMoved
+    ) {
         RiskCalculator.calculate(
             marketType = marketType,
-            accountBalance = balanceText.toDoubleOrNull() ?: 0.0,
-            riskPercent = riskPercentText.toDoubleOrNull() ?: defaultRiskPercent,
+            accountBalance = balanceText.replace(",", ".").toDoubleOrNull() ?: 0.0,
+            riskPercent = riskPercentText.replace(",", ".").toDoubleOrNull() ?: defaultRiskPercent,
             side = side,
-            entryPrice = entryText.toDoubleOrNull() ?: 0.0,
-            stopLossPrice = slText.toDoubleOrNull() ?: 0.0,
-            takeProfitPrice = tpText.toDoubleOrNull() ?: 0.0,
-            leverage = leverageText.toDoubleOrNull() ?: 5.0
+            entryPrice = entryText.replace(",", ".").toDoubleOrNull() ?: 0.0,
+            stopLossPrice = slText.replace(",", ".").toDoubleOrNull() ?: 0.0,
+            takeProfitPrice = tpText.replace(",", ".").toDoubleOrNull() ?: 0.0,
+            leverage = leverageText.replace(",", ".").toDoubleOrNull() ?: 5.0,
+            isBreakevenMoved = existingTrade?.isBreakevenMoved == true
         )
     }
 
-    fun syncPnlFromExit(exitStr: String, feeStr: String, fundingStr: String) {
-        val entryVal = entryText.toDoubleOrNull() ?: 0.0
-        val exitVal = exitStr.toDoubleOrNull() ?: 0.0
-        val feeVal = feeStr.toDoubleOrNull() ?: 0.0
-        val fundingVal = fundingStr.toDoubleOrNull() ?: 0.0
-        val res = RiskCalculator.calculatePnlFromExitPrice(
-            marketType = marketType,
-            side = side,
-            entryPrice = entryVal,
-            exitPrice = exitVal,
-            positionSizeUsdt = calcResult.positionSizeUsdt,
-            accountBalance = balanceText.toDoubleOrNull() ?: 0.0,
-            riskAmountDollar = calcResult.riskAmountDollar,
-            feeDollar = feeVal,
-            fundingDollar = fundingVal
-        )
-        if (res != null) {
-            if (res.hasValidPositionSize) {
-                pnlDollarText = String.format(Locale.US, "%.2f", res.netPnlDollar)
-                pnlRText = String.format(Locale.US, "%.2f", res.pnlRMultiple)
-                pnlPercentText = String.format(Locale.US, "%.2f", res.pnlPercent)
-            } else {
-                pnlPercentText = String.format(Locale.US, "%.2f", res.pnlPercent)
-                if (feeVal != 0.0 || fundingVal != 0.0) {
-                    val manualNet = pnlDollarText.toDoubleOrNull()
-                    if (manualNet == null) {
-                        pnlDollarText = String.format(Locale.US, "%.2f", res.netPnlDollar)
-                        pnlRText = String.format(Locale.US, "%.2f", res.pnlRMultiple)
-                    }
-                }
-            }
+    val pairBaseLabel = remember(pairText) {
+        val cleaned = pairText.trim().uppercase(Locale.US).removeSuffix(".P")
+        when {
+            cleaned.isEmpty() -> "qty"
+            cleaned.endsWith("/USDT") -> cleaned.removeSuffix("/USDT").ifBlank { "qty" }
+            cleaned.endsWith("USDT") && cleaned.length > 4 -> cleaned.removeSuffix("USDT")
+            cleaned.endsWith("/USD") -> cleaned.removeSuffix("/USD").ifBlank { "qty" }
+            else -> cleaned
         }
     }
 
     fun syncMetricsFromManualNetPnl(netPnlStr: String) {
-        val netPnlVal = netPnlStr.toDoubleOrNull() ?: return
+        val netPnlVal = netPnlStr.replace(",", ".").toDoubleOrNull() ?: return
         val (rMult, pnlPct) = RiskCalculator.calculateMetricsFromNetPnl(
             netPnlDollar = netPnlVal,
             positionSizeUsdt = calcResult.positionSizeUsdt,
-            accountBalance = balanceText.toDoubleOrNull() ?: 0.0,
+            accountBalance = balanceText.replace(",", ".").toDoubleOrNull() ?: 0.0,
             riskAmountDollar = calcResult.riskAmountDollar
         )
         pnlRText = String.format(Locale.US, "%.2f", rMult)
         pnlPercentText = String.format(Locale.US, "%.2f", pnlPct)
     }
 
+    fun syncPnlFromExit(exitStr: String, feeStr: String, fundingStr: String) {
+        val entryVal = entryText.replace(",", ".").toDoubleOrNull() ?: 0.0
+        val exitVal = exitStr.replace(",", ".").toDoubleOrNull() ?: 0.0
+        val feeVal = feeStr.replace(",", ".").toDoubleOrNull() ?: 0.0
+        val fundingVal = fundingStr.replace(",", ".").toDoubleOrNull() ?: 0.0
+        val remainingPosUsdt = calcResult.positionSizeUsdt * (remainingPct / 100.0)
+        val res = RiskCalculator.calculatePnlFromExitPrice(
+            marketType = marketType,
+            side = side,
+            entryPrice = entryVal,
+            exitPrice = exitVal,
+            positionSizeUsdt = remainingPosUsdt,
+            accountBalance = balanceText.replace(",", ".").toDoubleOrNull() ?: 0.0,
+            riskAmountDollar = calcResult.riskAmountDollar,
+            feeDollar = feeVal,
+            fundingDollar = fundingVal
+        )
+        if (res != null) {
+            if (res.hasValidPositionSize) {
+                val combinedNet = bookedPartialPnl + res.netPnlDollar
+                pnlDollarText = String.format(Locale.US, "%.2f", combinedNet)
+                if (existingPartials.isNotEmpty()) {
+                    syncMetricsFromManualNetPnl(pnlDollarText)
+                } else {
+                    pnlRText = String.format(Locale.US, "%.2f", res.pnlRMultiple)
+                    pnlPercentText = String.format(Locale.US, "%.2f", res.pnlPercent)
+                }
+            } else if (existingPartials.isNotEmpty() && remainingPct <= 0.0) {
+                val combinedNet = bookedPartialPnl - (feeVal + fundingVal)
+                pnlDollarText = String.format(Locale.US, "%.2f", combinedNet)
+                syncMetricsFromManualNetPnl(pnlDollarText)
+            } else {
+                pnlPercentText = String.format(Locale.US, "%.2f", res.pnlPercent)
+                if (feeVal != 0.0 || fundingVal != 0.0 || existingPartials.isNotEmpty()) {
+                    val combinedNet = bookedPartialPnl + res.netPnlDollar
+                    if (existingPartials.isNotEmpty()) {
+                        pnlDollarText = String.format(Locale.US, "%.2f", combinedNet)
+                        syncMetricsFromManualNetPnl(pnlDollarText)
+                    } else {
+                        val manualNet = pnlDollarText.replace(",", ".").toDoubleOrNull()
+                        if (manualNet == null) {
+                            pnlDollarText = String.format(Locale.US, "%.2f", combinedNet)
+                            pnlRText = String.format(Locale.US, "%.2f", res.pnlRMultiple)
+                        }
+                    }
+                }
+            }
+        } else if (status == TradeStatus.BEP || (existingPartials.isNotEmpty() && (feeVal != 0.0 || fundingVal != 0.0))) {
+            val combinedNet = bookedPartialPnl - (feeVal + fundingVal)
+            pnlDollarText = String.format(Locale.US, "%.2f", combinedNet)
+            if (combinedNet == 0.0) {
+                pnlRText = "0.00"
+                pnlPercentText = "0.00"
+            } else {
+                syncMetricsFromManualNetPnl(pnlDollarText)
+            }
+        }
+    }
+
     fun autoFillPnlFromTarget() {
+        val totalCosts = (feeDollarText.replace(",", ".").toDoubleOrNull() ?: 0.0) +
+            (fundingDollarText.replace(",", ".").toDoubleOrNull() ?: 0.0)
         if (status == TradeStatus.TP) {
             if (tpText.isNotBlank()) {
                 exitPriceText = tpText
                 syncPnlFromExit(tpText, feeDollarText, fundingDollarText)
             } else {
-                val net = calcResult.projectedTpProfitDollar - ((feeDollarText.toDoubleOrNull() ?: 0.0) + (fundingDollarText.toDoubleOrNull() ?: 0.0))
+                val remainingTpDollar = calcResult.projectedTpProfitDollar * (remainingPct / 100.0)
+                val net = bookedPartialPnl + remainingTpDollar - totalCosts
                 pnlDollarText = String.format(Locale.US, "%.2f", net)
                 syncMetricsFromManualNetPnl(pnlDollarText)
             }
@@ -331,7 +491,8 @@ fun TradeFormDialog(
                 exitPriceText = slText
                 syncPnlFromExit(slText, feeDollarText, fundingDollarText)
             } else {
-                val net = calcResult.projectedSlLossDollar - ((feeDollarText.toDoubleOrNull() ?: 0.0) + (fundingDollarText.toDoubleOrNull() ?: 0.0))
+                val remainingSlDollar = calcResult.projectedSlLossDollar * (remainingPct / 100.0)
+                val net = bookedPartialPnl + remainingSlDollar - totalCosts
                 pnlDollarText = String.format(Locale.US, "%.2f", net)
                 syncMetricsFromManualNetPnl(pnlDollarText)
             }
@@ -360,29 +521,29 @@ fun TradeFormDialog(
             pair = pairText.trim().uppercase(Locale.US),
             side = if (isFuture) side.name else TradeSide.LONG.name,
             strategy = strategyText.trim().ifBlank { "Retracement" },
-            accountBalanceAtEntry = balanceText.toDoubleOrNull() ?: 10000.0,
-            riskPercent = riskPercentText.toDoubleOrNull() ?: defaultRiskPercent,
-            entryPrice = entryText.toDoubleOrNull() ?: 0.0,
-            stopLossPrice = slText.toDoubleOrNull() ?: 0.0,
-            takeProfitPrice = tpText.toDoubleOrNull() ?: 0.0,
-            exitPrice = exitPriceText.toDoubleOrNull() ?: 0.0,
-            feeDollar = feeDollarText.toDoubleOrNull() ?: 0.0,
-            fundingDollar = fundingDollarText.toDoubleOrNull() ?: 0.0,
+            accountBalanceAtEntry = balanceText.replace(",", ".").toDoubleOrNull() ?: 10000.0,
+            riskPercent = riskPercentText.replace(",", ".").toDoubleOrNull() ?: defaultRiskPercent,
+            entryPrice = entryText.replace(",", ".").toDoubleOrNull() ?: 0.0,
+            stopLossPrice = slText.replace(",", ".").toDoubleOrNull() ?: 0.0,
+            takeProfitPrice = tpText.replace(",", ".").toDoubleOrNull() ?: 0.0,
+            exitPrice = exitPriceText.replace(",", ".").toDoubleOrNull() ?: 0.0,
+            feeDollar = feeDollarText.replace(",", ".").toDoubleOrNull() ?: 0.0,
+            fundingDollar = fundingDollarText.replace(",", ".").toDoubleOrNull() ?: 0.0,
             isBreakevenMoved = existingTrade?.isBreakevenMoved ?: false,
-            leverage = if (isFuture) (leverageText.toDoubleOrNull() ?: 5.0) else 1.0,
+            leverage = if (isFuture) (leverageText.replace(",", ".").toDoubleOrNull() ?: 5.0) else 1.0,
             reasonBefore = reasonBefore.trim(),
             emotionBefore = emotionBefore.trim(),
             ruleCheck = ruleCheck.name,
             status = status.name,
-            pnlDollar = pnlDollarText.toDoubleOrNull() ?: 0.0,
-            pnlRMultiple = pnlRText.toDoubleOrNull() ?: 0.0,
-            pnlPercent = pnlPercentText.toDoubleOrNull() ?: 0.0,
+            pnlDollar = pnlDollarText.replace(",", ".").toDoubleOrNull() ?: 0.0,
+            pnlRMultiple = pnlRText.replace(",", ".").toDoubleOrNull() ?: 0.0,
+            pnlPercent = pnlPercentText.replace(",", ".").toDoubleOrNull() ?: 0.0,
             emotionAfter = emotionAfter.trim(),
             grade = grade,
             lessonLearned = lessonLearned.trim(),
             screenshotPath = screenshotPath,
             afterScreenshotPath = afterScreenshotPath,
-            chartLink = chartLink.trim(),
+            chartLink = preservedChartLink.trim(),
             isDummy = false,
             tags = TradeTagCodec.encode(selectedTags)
         )
@@ -475,391 +636,612 @@ fun TradeFormDialog(
         keyboardController?.hide()
     }
 
-    BackHandler(onBack = onDismiss)
+    BackHandler {
+        clearInputFocus()
+        onDismiss()
+    }
 
-    Box(
+    // Full-Screen Borderless #09090B Container
+    Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.background)
-            .clearFocusOnTapOutside()
+            .background(FormScreenBg)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = { clearInputFocus() }
+            )
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .imePadding()
+            .padding(horizontal = 18.dp, vertical = 14.dp)
     ) {
+        // Extra-Large Bold Title + Short White Underline + Compact Left-Aligned Step Pills
+        Spacer(Modifier.height(14.dp))
+
+        val modalTitle = when {
+            isEditing -> if (id) "Ubah Trade" else "Edit Trade"
+            isFuture -> if (id) "Catat Trade Future" else "Log Future Trade"
+            else -> if (id) "Catat Trade Spot" else "Log Spot Trade"
+        }
+        Column(modifier = Modifier.width(IntrinsicSize.Max)) {
+            Text(
+                text = modalTitle,
+                style = MaterialTheme.typography.headlineMedium.copy(
+                    fontSize = 29.sp,
+                    lineHeight = 34.sp,
+                    fontWeight = FontWeight.Bold
+                ),
+                color = FormCrispWhite,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Box(
+                modifier = Modifier
+                    .padding(top = 6.dp)
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(Color.White.copy(alpha = 0.22f))
+            )
+        }
+
+        Spacer(Modifier.height(14.dp))
+
+        StealthStepTabBar(
+            options = tabTitles,
+            selectedIndex = selectedTab,
+            onSelect = {
+                clearInputFocus()
+                selectedTab = it
+            },
+            tagPrefix = "trade_form_tab",
+            errorIndices = if (pairError) setOf(0) else emptySet(),
+            modifier = Modifier.align(Alignment.Start)
+        )
+
+        Spacer(Modifier.height(14.dp))
+
+        // Step Content Container (Top-Aligned, Tighter Spacing, Footer Stays Pinned)
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .background(colors.background)
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .imePadding()
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(formScrollState)
         ) {
-            // 1. ULTRA-CLEAN SINGLE-ROW TOP HEADER
-            Surface(color = colors.surface) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.size(40.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = str("close"),
-                            tint = colors.textPrimary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        val displayNum = existingTrade?.tradeNumber ?: nextTradeNumber
-                        Text(
-                            text = if (isEditing) {
-                                if (id) "Ubah ${marketTypeLabel(lang, marketType)}" else "Edit ${marketTypeLabel(lang, marketType)}"
-                            } else {
-                                if (id) "Catat ${marketTypeLabel(lang, marketType)}" else "Log ${marketTypeLabel(lang, marketType)}"
-                            },
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = colors.textPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "#$displayNum",
-                            style = MonoTypography.Tiny.copy(
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Normal
-                            ),
-                            color = colors.textMuted.copy(alpha = 0.65f),
-                            maxLines = 1
-                        )
-                    }
-
-                    Button(
-                        onClick = {
-                            clearInputFocus()
-                            attemptSave()
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colors.gold,
-                            contentColor = colors.background
-                        ),
-                        shape = RoundedCornerShape(20.dp),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-                        modifier = Modifier
-                            .height(36.dp)
-                            .testTag("save_trade_button")
-                    ) {
-                        Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(5.dp))
-                        Text(str("save"), fontWeight = FontWeight.Bold, maxLines = 1)
-                    }
-                }
-            }
-
-            // 2. 3-TAB SEGMENTED BAR
-            Surface(color = colors.surface) {
+            Crossfade(
+                targetState = selectedTab,
+                animationSpec = tween(durationMillis = 160),
+                label = "trade_form_tab_crossfade"
+            ) { tab ->
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                ) {
-                    SegmentedTabBar(
-                        options = tabTitles,
-                        selectedIndex = selectedTab,
-                        onSelect = {
-                            clearInputFocus()
-                            selectedTab = it
-                        },
-                        tagPrefix = "trade_form_tab",
-                        errorIndices = if (pairError) setOf(0) else emptySet()
-                    )
-                }
-            }
-                HorizontalDivider(color = colors.border.copy(alpha = 0.55f))
-
-                // 4. ACTIVE SECTION CONTENT (SCROLLABLE)
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .verticalScroll(formScrollState)
-                        .padding(16.dp),
+                        .padding(bottom = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Crossfade(
-                        targetState = selectedTab,
-                        animationSpec = tween(durationMillis = 160),
-                        label = "trade_form_tab_crossfade"
-                    ) { tab ->
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            when (tab) {
-                                0 -> {
-                            // TAB 1: SETUP & RISK
-                            TradingCard(contentPadding = PaddingValues(14.dp)) {
-                                Text(
-                                    text = if (id) "Setup Posisi" else "Position Setup",
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = colors.textPrimary
-                                )
-                                Spacer(Modifier.height(10.dp))
+                    when (tab) {
+                        0 -> {
+                            // STEP 1: SETUP & RISK (Borderless, Cleanly Spaced)
+                            val density = LocalDensity.current
+                            var accountAnchorWidthPx by remember { mutableIntStateOf(0) }
+                            var strategyAnchorWidthPx by remember { mutableIntStateOf(0) }
+                            val decimalDoneOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Decimal,
+                                imeAction = ImeAction.Done
+                            )
+                            val doneActions = KeyboardActions(onDone = { clearInputFocus() })
 
-                                val density = LocalDensity.current
-                                var accountAnchorWidthPx by remember { mutableIntStateOf(0) }
-                                var strategyAnchorWidthPx by remember { mutableIntStateOf(0) }
+                            // 1. Account & Strategy side-by-side
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                Box(modifier = Modifier.weight(1f)) {
+                                    val currentAccName = accounts.firstOrNull { it.id == selectedAccountId }?.name ?: "Main Account"
+                                    StealthFormSelectorField(
+                                        label = if (id) "Akun" else "Account",
+                                        value = formatAccountDisplayName(lang, currentAccName),
+                                        trailingIcon = Icons.Default.ArrowDropDown,
+                                        highlighted = accountDropdownExpanded,
+                                        onClick = {
+                                            clearInputFocus()
+                                            accountDropdownExpanded = true
+                                        },
+                                        triggerModifier = Modifier.onGloballyPositioned { accountAnchorWidthPx = it.size.width }
+                                    )
+                                    CompactDropdownMenu(
+                                        expanded = accountDropdownExpanded,
+                                        onDismissRequest = { accountDropdownExpanded = false },
+                                        anchorWidthDp = with(density) { accountAnchorWidthPx.toDp() },
+                                        matchExactWidth = true
+                                    ) {
+                                        accounts.forEach { acc ->
+                                            CompactDropdownItem(
+                                                label = formatAccountDisplayName(lang, acc.name),
+                                                selected = selectedAccountId == acc.id,
+                                                onClick = {
+                                                    selectedAccountId = acc.id
+                                                    if (!isEditing) {
+                                                        balanceText = String.format(Locale.US, "%.2f", balanceForAccount(acc.id))
+                                                    }
+                                                    accountDropdownExpanded = false
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
 
-                                // Row 1: Pair * | Account dropdown
+                                Box(modifier = Modifier.weight(1f)) {
+                                    StealthFormSelectorField(
+                                        label = str("strategy"),
+                                        value = strategyText,
+                                        trailingIcon = Icons.Default.ArrowDropDown,
+                                        highlighted = strategyDropdownExpanded,
+                                        onClick = {
+                                            clearInputFocus()
+                                            strategyDropdownExpanded = true
+                                        },
+                                        triggerModifier = Modifier.onGloballyPositioned { strategyAnchorWidthPx = it.size.width }
+                                    )
+                                    CompactDropdownMenu(
+                                        expanded = strategyDropdownExpanded,
+                                        onDismissRequest = { strategyDropdownExpanded = false },
+                                        anchorWidthDp = with(density) { strategyAnchorWidthPx.toDp() },
+                                        matchExactWidth = true
+                                    ) {
+                                        strategies.forEach { strat ->
+                                            CompactDropdownItem(
+                                                label = strat.name,
+                                                selected = strategyText == strat.name,
+                                                onClick = {
+                                                    strategyText = strat.name
+                                                    strategyDropdownExpanded = false
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            // 2. Asset Pair + Direction + 3 Dynamic Recommended Pair Pills
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    verticalAlignment = Alignment.Top
+                                    verticalAlignment = Alignment.Bottom
                                 ) {
-                                    BentoInputField(
-                                        label = "Pair *",
+                                    StealthFormInputField(
+                                        label = if (id) "Pair Aset" else "Asset Pair",
                                         value = pairText,
                                         onValueChange = {
                                             pairText = it.uppercase(Locale.US)
                                             pairError = false
                                         },
-                                        placeholder = if (isFuture) "BTCUSDT.P" else "ETH",
+                                        placeholder = recommendedPairs.firstOrNull() ?: if (isFuture) "BTCUSDT.P" else "BTCUSDT",
                                         isError = pairError,
-                                        errorText = if (id) "Masukkan pair trading" else "Enter trading pair",
                                         keyboardOptions = KeyboardOptions(
                                             capitalization = KeyboardCapitalization.Characters,
                                             imeAction = ImeAction.Done
                                         ),
-                                        keyboardActions = KeyboardActions(onDone = { clearInputFocus() }),
+                                        keyboardActions = doneActions,
                                         textStyle = MonoTypography.Small.copy(
-                                            fontSize = 13.5.sp,
+                                            fontSize = 15.sp,
                                             fontWeight = FontWeight.SemiBold
                                         ),
-                                        modifier = Modifier.weight(1f),
+                                        modifier = Modifier.weight(1.06f),
                                         fieldModifier = Modifier.testTag("trade_pair_input")
                                     )
 
-                                    Box(modifier = Modifier.weight(1f)) {
-                                        val currentAccName = accounts.firstOrNull { it.id == selectedAccountId }?.name ?: "Main Account"
-                                        BentoSelectorField(
-                                            label = if (id) "Akun" else "Account",
-                                            value = formatAccountDisplayName(lang, currentAccName),
-                                            trailingIcon = Icons.Default.ArrowDropDown,
-                                            highlighted = accountDropdownExpanded,
-                                            onClick = {
-                                                clearInputFocus()
-                                                accountDropdownExpanded = true
-                                            },
-                                            triggerModifier = Modifier.onGloballyPositioned { accountAnchorWidthPx = it.size.width }
+                                    Column(modifier = Modifier.weight(0.94f)) {
+                                        Text(
+                                            text = if (id) "Arah" else "Direction",
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontSize = 13.5.sp,
+                                                fontWeight = FontWeight.Medium
+                                            ),
+                                            color = FormMutedText,
+                                            maxLines = 1
                                         )
-                                        CompactDropdownMenu(
-                                            expanded = accountDropdownExpanded,
-                                            onDismissRequest = { accountDropdownExpanded = false },
-                                            anchorWidthDp = with(density) { accountAnchorWidthPx.toDp() },
-                                            matchExactWidth = true
-                                        ) {
-                                            accounts.forEach { acc ->
-                                                CompactDropdownItem(
-                                                    label = "${formatAccountDisplayName(lang, acc.name)} (${Formatters.formatCompactUsd(balanceForAccount(acc.id))})",
-                                                    selected = selectedAccountId == acc.id,
-                                                    onClick = {
-                                                        selectedAccountId = acc.id
-                                                        if (!isEditing) {
-                                                            balanceText = String.format(Locale.US, "%.2f", balanceForAccount(acc.id))
-                                                        }
-                                                        accountDropdownExpanded = false
-                                                    }
-                                                )
-                                            }
-                                            HorizontalDivider(color = colors.border, thickness = 0.6.dp)
-                                            CompactDropdownItem(
-                                                label = if (id) "+ Tambah Akun Baru" else "+ Add New Account",
-                                                selected = false,
-                                                accentColor = colors.gold,
-                                                onClick = {
-                                                    accountDropdownExpanded = false
-                                                    showAddAccountDialog = true
-                                                }
-                                            )
-                                        }
+                                        Spacer(Modifier.height(6.dp))
+                                        StealthDirectionToggle(
+                                            selected = side,
+                                            isFuture = isFuture,
+                                            onSelect = { side = it },
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
                                     }
                                 }
 
-                                Spacer(Modifier.height(10.dp))
+                                if (pairError) {
+                                    Text(
+                                        text = if (id) "Masukkan pair trading" else "Enter trading pair",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
+                                        color = colors.loss,
+                                        maxLines = 1
+                                    )
+                                }
 
-                                // Row 2: Strategy dropdown | Open Date & Time picker
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    verticalAlignment = Alignment.Top
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Box(modifier = Modifier.weight(1f)) {
-                                        BentoSelectorField(
-                                            label = str("strategy"),
-                                            value = strategyText,
-                                            trailingIcon = Icons.Default.ArrowDropDown,
-                                            highlighted = strategyDropdownExpanded,
+                                    recommendedPairs.forEachIndexed { idx, recPair ->
+                                        val isSelected = pairText.trim().equals(recPair, ignoreCase = true)
+                                        Surface(
                                             onClick = {
+                                                pairText = recPair
+                                                pairError = false
                                                 clearInputFocus()
-                                                strategyDropdownExpanded = true
                                             },
-                                            triggerModifier = Modifier.onGloballyPositioned { strategyAnchorWidthPx = it.size.width }
-                                        )
-                                        CompactDropdownMenu(
-                                            expanded = strategyDropdownExpanded,
-                                            onDismissRequest = { strategyDropdownExpanded = false },
-                                            anchorWidthDp = with(density) { strategyAnchorWidthPx.toDp() },
-                                            matchExactWidth = true
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = if (isSelected) FormCrispWhite else FormFieldBg,
+                                            border = if (isSelected) null else BorderStroke(1.dp, FormBorderSubtle),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(36.dp)
+                                                .testTag("trade_form_rec_pair_$idx")
                                         ) {
-                                            strategies.forEach { strat ->
-                                                CompactDropdownItem(
-                                                    label = strat.name,
-                                                    selected = strategyText == strat.name,
-                                                    onClick = {
-                                                        strategyText = strat.name
-                                                        strategyDropdownExpanded = false
-                                                    }
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .padding(horizontal = 6.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = recPair,
+                                                    style = MonoTypography.Tiny.copy(
+                                                        fontSize = 12.sp,
+                                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                                    ),
+                                                    color = if (isSelected) FormDarkText else FormMutedText,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
                                                 )
                                             }
-                                            HorizontalDivider(color = colors.border, thickness = 0.6.dp)
-                                            CompactDropdownItem(
-                                                label = if (id) "+ Strategi Kustom" else "+ Custom Strategy",
-                                                selected = false,
-                                                accentColor = colors.gold,
-                                                onClick = {
-                                                    strategyDropdownExpanded = false
-                                                    showAddStrategyDialog = true
-                                                }
-                                            )
                                         }
                                     }
+                                }
+                            }
 
-                                    BentoSelectorField(
-                                        label = if (id) "Tanggal & Jam Buka" else "Open Date & Time",
-                                        value = Formatters.formatDateTime(openTimeMillis),
-                                        trailingIcon = Icons.Default.CalendarMonth,
-                                        onClick = {
-                                            clearInputFocus()
-                                            showOpenDatePicker = true
-                                        },
-                                        textStyle = MonoTypography.Tiny.copy(
-                                            fontSize = 11.5.sp,
-                                            fontWeight = FontWeight.Medium
-                                        ),
-                                        modifier = Modifier.weight(1f)
+                            // 3. 3-Column Numeric Row: Entry Price, Stop Loss, Take Profit
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                StealthFormInputField(
+                                    label = if (id) "Harga Entry" else "Entry Price",
+                                    value = entryText,
+                                    onValueChange = { entryText = it },
+                                    placeholder = "0.00",
+                                    keyboardOptions = decimalDoneOptions,
+                                    keyboardActions = doneActions,
+                                    modifier = Modifier.weight(1f),
+                                    fieldModifier = Modifier.testTag("calc_entry_input")
+                                )
+                                StealthFormInputField(
+                                    label = "Stop Loss",
+                                    value = slText,
+                                    onValueChange = { slText = it },
+                                    placeholder = "0.00",
+                                    keyboardOptions = decimalDoneOptions,
+                                    keyboardActions = doneActions,
+                                    modifier = Modifier.weight(1f),
+                                    fieldModifier = Modifier.testTag("calc_sl_input")
+                                )
+                                StealthFormInputField(
+                                    label = "Take Profit",
+                                    value = tpText,
+                                    onValueChange = { tpText = it },
+                                    placeholder = "0.00",
+                                    keyboardOptions = decimalDoneOptions,
+                                    keyboardActions = doneActions,
+                                    modifier = Modifier.weight(1f),
+                                    fieldModifier = Modifier.testTag("calc_tp_input")
+                                )
+                            }
+
+                            // 4. 2-Column Numeric Row: Risk % (RPT) & Leverage (x) / Account Balance ($)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                StealthFormInputField(
+                                    label = if (id) "Risiko % (RPT)" else "Risk % (RPT)",
+                                    value = riskPercentText,
+                                    onValueChange = { riskPercentText = it },
+                                    placeholder = "1.0",
+                                    keyboardOptions = decimalDoneOptions,
+                                    keyboardActions = doneActions,
+                                    modifier = Modifier.weight(1f),
+                                    fieldModifier = Modifier.testTag("calc_risk_input")
+                                )
+                                if (isFuture) {
+                                    StealthFormInputField(
+                                        label = "Leverage (x)",
+                                        value = leverageText,
+                                        onValueChange = { leverageText = it },
+                                        placeholder = "5",
+                                        keyboardOptions = decimalDoneOptions,
+                                        keyboardActions = doneActions,
+                                        modifier = Modifier.weight(1f),
+                                        fieldModifier = Modifier.testTag("calc_leverage_input")
+                                    )
+                                } else {
+                                    StealthFormInputField(
+                                        label = if (id) "Saldo Akun ($)" else "Account Balance ($)",
+                                        value = balanceText,
+                                        onValueChange = { balanceText = it },
+                                        placeholder = "10000",
+                                        keyboardOptions = decimalDoneOptions,
+                                        keyboardActions = doneActions,
+                                        modifier = Modifier.weight(1f),
+                                        fieldModifier = Modifier.testTag("calc_balance_input")
                                     )
                                 }
                             }
 
-                            RiskCalculatorCard(
-                                marketType = marketType,
-                                balanceText = balanceText,
-                                onBalanceChange = { balanceText = it },
-                                riskPercentText = riskPercentText,
-                                onRiskPercentChange = { riskPercentText = it },
-                                side = side,
-                                onSideChange = { side = it },
-                                entryText = entryText,
-                                onEntryChange = { entryText = it },
-                                slText = slText,
-                                onSlChange = { slText = it },
-                                tpText = tpText,
-                                onTpChange = { tpText = it },
-                                leverageText = leverageText,
-                                onLeverageChange = { leverageText = it },
-                                calcResult = calcResult,
-                                status = status,
-                                onAutoFillPnl = { autoFillPnlFromTarget() }
+                            // 5. Open Time selector row
+                            StealthFormSelectorField(
+                                label = if (id) "Waktu Buka" else "Open Time",
+                                value = Formatters.formatDateTime(openTimeMillis),
+                                trailingIcon = Icons.Default.CalendarMonth,
+                                highlighted = false,
+                                onClick = {
+                                    clearInputFocus()
+                                    showOpenDatePicker = true
+                                },
+                                textStyle = MonoTypography.Small.copy(
+                                    fontSize = 14.5.sp,
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                modifier = Modifier.fillMaxWidth()
                             )
-                        }
 
-                        1 -> {
-                            // TAB 2: PLAN & CHART
-                            TradingCard(contentPadding = PaddingValues(14.dp)) {
-                                Text(
-                                    text = if (id) "Rencana Pra-Trade & Disiplin" else "Pre-Trade Plan & Discipline",
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = colors.gold
-                                )
-                                Spacer(Modifier.height(10.dp))
-
-                                val ruleCheckDensity = LocalDensity.current
-                                var ruleCheckAnchorWidthPx by remember { mutableIntStateOf(0) }
-                                Box(modifier = Modifier.fillMaxWidth()) {
-                                    OutlinedTextField(
-                                        value = ruleCheckLabel(lang, ruleCheck),
-                                        onValueChange = {},
-                                        readOnly = true,
-                                        singleLine = true,
-                                        label = { Text(if (id) "Status Cek Aturan" else "Rule Check Status", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                        trailingIcon = { Icon(Icons.Default.ArrowDropDown, contentDescription = null) },
+                            // Optional Validation Warning
+                            AnimatedVisibility(
+                                visible = calcResult.validationWarning != null,
+                                enter = expandVertically() + fadeIn(),
+                                exit = shrinkVertically() + fadeOut()
+                            ) {
+                                calcResult.validationWarning?.let { warning ->
+                                    Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .onGloballyPositioned { ruleCheckAnchorWidthPx = it.size.width }
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .matchParentSize()
-                                            .clickable {
-                                                clearInputFocus()
-                                                ruleCheckDropdownExpanded = true
-                                            }
-                                            .testTag("rule_check_dropdown")
-                                    )
-                                    CompactDropdownMenu(
-                                        expanded = ruleCheckDropdownExpanded,
-                                        onDismissRequest = { ruleCheckDropdownExpanded = false },
-                                        anchorWidthDp = with(ruleCheckDensity) { ruleCheckAnchorWidthPx.toDp() },
-                                        matchExactWidth = true
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(colors.lossContainer)
+                                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        RuleCheckStatus.entries.forEach { option ->
-                                            CompactDropdownItem(
-                                                label = ruleCheckLabel(lang, option),
-                                                selected = ruleCheck == option,
-                                                onClick = {
-                                                    ruleCheck = option
-                                                    ruleCheckDropdownExpanded = false
-                                                },
-                                                modifier = Modifier.testTag("rule_check_chip_${option.name.lowercase()}")
-                                            )
-                                        }
-                                    }
-                                }
-
-                                Spacer(Modifier.height(12.dp))
-
-                                Text(str("emotion_before"), style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
-                                Spacer(Modifier.height(6.dp))
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    EmotionBeforePresets.forEach { preset ->
-                                        FilterPill(
-                                            label = disciplineCategoryLabel(lang, preset),
-                                            selected = emotionBefore.equals(preset, ignoreCase = true),
-                                            onClick = { emotionBefore = preset },
-                                            compact = true
+                                        Icon(
+                                            imageVector = Icons.Default.WarningAmber,
+                                            contentDescription = null,
+                                            tint = colors.loss,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = warning,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.5.sp),
+                                            color = colors.loss,
+                                            maxLines = 2
                                         )
                                     }
                                 }
-                                Spacer(Modifier.height(10.dp))
-                                OutlinedTextField(
+                            }
+
+                            // 6. Dark #111115 Readout Strip: Position Size, Est. R:R, Risk $
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = FormFieldBg,
+                                border = BorderStroke(1.dp, FormDividerSubtle),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.Top
+                                ) {
+                                    val posPrimary = if (calcResult.positionSizeUsdt > 0.0 && calcResult.validationWarning == null) {
+                                        Formatters.formatUsd(calcResult.positionSizeUsdt, masked = isPrivacyMode)
+                                    } else {
+                                        "—"
+                                    }
+                                    val posSecondary = if (calcResult.positionQtyCoins > 0.0 && calcResult.validationWarning == null) {
+                                        "${Formatters.formatQty(calcResult.positionQtyCoins)} $pairBaseLabel"
+                                    } else if (isFuture) {
+                                        "Margin ${Formatters.formatCompactUsd(calcResult.estimatedMarginDollar, masked = isPrivacyMode)}"
+                                    } else {
+                                        if (id) "Atur Entry & SL" else "Set Entry & SL"
+                                    }
+                                    FormReadoutCell(
+                                        label = if (id) "Ukuran Posisi" else "Position Size",
+                                        primary = posPrimary,
+                                        secondary = posSecondary,
+                                        modifier = Modifier.weight(1f)
+                                    )
+
+                                    val rrPrimary = if (calcResult.riskRewardRatio > 0.0 && calcResult.validationWarning == null) {
+                                        String.format(Locale.US, "1:%.2f", calcResult.riskRewardRatio)
+                                    } else {
+                                        "—"
+                                    }
+                                    val rrColor = when {
+                                        calcResult.riskRewardRatio >= 2.5 && calcResult.validationWarning == null -> colors.profit
+                                        calcResult.riskRewardRatio > 0.0 && calcResult.validationWarning == null -> FormCrispWhite
+                                        else -> FormMutedText
+                                    }
+                                    val rrSecondary = if (calcResult.projectedTpProfitDollar > 0.0 && calcResult.validationWarning == null) {
+                                        Formatters.formatUsd(calcResult.projectedTpProfitDollar, showSign = true, masked = isPrivacyMode)
+                                    } else if (isFuture) {
+                                        "${leverageText.trim().ifBlank { "1" }}x lev"
+                                    } else {
+                                        "Spot 1x"
+                                    }
+                                    FormReadoutCell(
+                                        label = "Est. R:R",
+                                        primary = rrPrimary,
+                                        secondary = rrSecondary,
+                                        primaryColor = rrColor,
+                                        secondaryColor = if (calcResult.projectedTpProfitDollar > 0.0 && calcResult.validationWarning == null) {
+                                            colors.profit
+                                        } else {
+                                            FormMutedText
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+
+                                    val riskPrimary = Formatters.formatUsd(calcResult.riskAmountDollar, masked = isPrivacyMode)
+                                    val riskSecondary = if (calcResult.slDistancePercent > 0.0) {
+                                        "SL ${Formatters.formatPercent(calcResult.slDistancePercent)}"
+                                    } else {
+                                        formatAccountDisplayName(lang, accounts.firstOrNull { it.id == selectedAccountId }?.name ?: "Main Account")
+                                    }
+                                    FormReadoutCell(
+                                        label = if (id) "Risiko $" else "Risk $",
+                                        primary = riskPrimary,
+                                        secondary = riskSecondary,
+                                        primaryColor = colors.loss,
+                                        secondaryColor = FormMutedText,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                        }
+
+                        1 -> {
+                            // STEP 2: PLAN & CHART (No Chart Link field, Before & After side-by-side, Zero-Scroll)
+                            // 1. Rule Check: Checked | Some | Not Checked
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = if (id) "Cek Aturan" else "Rule Check",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.Medium
+                                    ),
+                                    color = FormMutedText
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("rule_check_dropdown"),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    RuleCheckStatus.entries.forEach { option ->
+                                        val isSelected = ruleCheck == option
+                                        val accent = when (option) {
+                                            RuleCheckStatus.FULL -> colors.profit
+                                            RuleCheckStatus.PARTIAL -> colors.warning
+                                            RuleCheckStatus.NOT_CHECKED -> colors.loss
+                                        }
+                                        val accentContainer = when (option) {
+                                            RuleCheckStatus.FULL -> colors.profitContainer
+                                            RuleCheckStatus.PARTIAL -> colors.warning.copy(alpha = 0.16f)
+                                            RuleCheckStatus.NOT_CHECKED -> colors.lossContainer
+                                        }
+                                        Surface(
+                                            onClick = { ruleCheck = option },
+                                            shape = RoundedCornerShape(11.dp),
+                                            color = if (isSelected) accentContainer else FormFieldBg,
+                                            border = BorderStroke(
+                                                1.dp,
+                                                if (isSelected) accent.copy(alpha = 0.65f) else FormBorderSubtle
+                                            ),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(42.dp)
+                                                .testTag("rule_check_chip_${option.name.lowercase()}")
+                                        ) {
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .padding(horizontal = 6.dp)
+                                            ) {
+                                                Text(
+                                                    text = ruleCheckLabel(lang, option),
+                                                    style = MaterialTheme.typography.labelMedium.copy(
+                                                        fontSize = 13.5.sp,
+                                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                                    ),
+                                                    color = if (isSelected) accent else FormMutedText,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // 2. Custom Tags (Selection Only — Managed in Settings)
+                            StealthTagsPickerSection(
+                                availableTags = availableTags,
+                                selectedTags = selectedTags,
+                                onToggleTag = { tag ->
+                                    val exists = selectedTags.any { it.equals(tag, ignoreCase = true) }
+                                    selectedTags = if (exists) {
+                                        selectedTags.filterNot { it.equals(tag, ignoreCase = true) }
+                                    } else {
+                                        selectedTags + tag
+                                    }
+                                }
+                            )
+
+                            // 3. Emotion Before (Single-row horizontal chips + compact custom input)
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = str("emotion_before"),
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.Medium
+                                    ),
+                                    color = FormMutedText
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    EmotionBeforePresets.forEach { preset ->
+                                        StealthOptionChip(
+                                            label = disciplineCategoryLabel(lang, preset),
+                                            selected = emotionBefore.equals(preset, ignoreCase = true),
+                                            onClick = { emotionBefore = preset }
+                                        )
+                                    }
+                                }
+                                StealthFormInputField(
+                                    label = "",
                                     value = emotionBefore,
                                     onValueChange = { emotionBefore = it },
-                                    label = { Text(if (id) "Atau emosi pra-trade kustom" else "Or custom pre-trade emotion") },
-                                    singleLine = true,
+                                    placeholder = if (id) "Atau emosi pra-trade kustom" else "Or custom pre-trade emotion",
                                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                                     keyboardActions = KeyboardActions(onDone = { clearInputFocus() }),
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.5.sp),
+                                    fieldHeight = 42.dp,
                                     modifier = Modifier.fillMaxWidth()
                                 )
+                            }
 
-                                Spacer(Modifier.height(12.dp))
+                            // 4. Voice Note + Entry Reason / Thesis (Compact 2-3 lines)
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
                                 VoiceNoteRecorderSection(
                                     voiceState = voiceState,
                                     permissionDenied = micPermissionDenied,
@@ -887,138 +1269,63 @@ fun TradeFormDialog(
                                         voiceTranscriber.clearError()
                                     }
                                 )
-                                Spacer(Modifier.height(6.dp))
-                                OutlinedTextField(
+                                StealthFormTextArea(
+                                    label = if (id) "Alasan Entry / Thesis" else "Entry Reason / Thesis",
                                     value = reasonBefore,
                                     onValueChange = { reasonBefore = it },
-                                    placeholder = {
-                                        Text(
-                                            if (id) "Korelasi BTC, POI HTF, level Fib, cek funding..."
-                                            else "BTC correlation, HTF POI, Fib level, funding check..."
-                                        )
-                                    },
-                                    minLines = 3,
-                                    maxLines = 5,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("reason_before_input")
+                                    placeholder = if (id) "Korelasi BTC, POI HTF, level Fib..." else "BTC correlation, HTF POI, Fib level...",
+                                    minLines = 2,
+                                    maxLines = 3,
+                                    fieldModifier = Modifier.testTag("reason_before_input")
                                 )
                             }
 
-                            TradingCard(contentPadding = PaddingValues(14.dp)) {
-                                TradeTagsPickerSection(
-                                    availableTags = availableTags,
-                                    selectedTags = selectedTags,
-                                    onToggleTag = { tag ->
-                                        val exists = selectedTags.any { it.equals(tag, ignoreCase = true) }
-                                        selectedTags = if (exists) {
-                                            selectedTags.filterNot { it.equals(tag, ignoreCase = true) }
-                                        } else {
-                                            selectedTags + tag
-                                        }
-                                    },
-                                    onAddCustomTag = { customTag ->
-                                        onAddTag(customTag)
-                                        if (selectedTags.none { it.equals(customTag, ignoreCase = true) }) {
-                                            selectedTags = selectedTags + customTag
-                                        }
-                                    }
-                                )
-                            }
-
-                            TradingCard(contentPadding = PaddingValues(14.dp)) {
+                            // 5. Before Chart Upload Box (Full Width)
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
                                 Text(
-                                    text = if (id) "Chart & Bukti" else "Chart & Evidence",
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = colors.gold
+                                    text = if (id) "Chart Sebelum" else "Before Chart",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.Medium
+                                    ),
+                                    color = FormMutedText
                                 )
-                                Spacer(Modifier.height(10.dp))
-
-                                OutlinedTextField(
-                                    value = chartLink,
-                                    onValueChange = { chartLink = it },
-                                    label = { Text(if (id) "Tautan Chart (URL TradingView)" else "Chart Link (TradingView URL)") },
-                                    placeholder = { Text("https://www.tradingview.com/x/...") },
-                                    leadingIcon = { Icon(Icons.Default.Link, contentDescription = null) },
-                                    singleLine = true,
-                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                                    keyboardActions = KeyboardActions(onDone = { clearInputFocus() }),
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-
-                                Spacer(Modifier.height(12.dp))
-                                Text(if (id) "Chart Sebelum (Entry / Rencana)" else "Before Chart (Entry / Plan)", style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
-                                Spacer(Modifier.height(8.dp))
-
-                                if (!screenshotPath.isNullOrBlank() && File(screenshotPath!!).exists()) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(180.dp)
-                                            .clip(RoundedCornerShape(10.dp))
-                                    ) {
-                                        AsyncImage(
-                                            model = File(screenshotPath!!),
-                                            contentDescription = if (id) "Screenshot chart sebelum terpilih" else "Selected before chart screenshot",
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier.fillMaxSize()
-                                        )
-                                        IconButton(
-                                            onClick = { screenshotPath = null },
-                                            modifier = Modifier
-                                                .align(Alignment.TopEnd)
-                                                .padding(8.dp)
-                                                .size(48.dp)
-                                                .clip(CircleShape)
-                                                .background(colors.background.copy(alpha = 0.85f))
-                                        ) {
-                                            Icon(Icons.Default.Delete, contentDescription = if (id) "Hapus screenshot sebelum" else "Remove before screenshot", tint = colors.loss, modifier = Modifier.size(20.dp))
-                                        }
-                                    }
-                                    Spacer(Modifier.height(10.dp))
-                                }
-
-                                OutlinedButton(
-                                    onClick = {
+                                StealthChartUploadTile(
+                                    title = if (id) "Unggah Chart Sebelum" else "Upload Before Chart",
+                                    imagePath = screenshotPath,
+                                    contentDesc = if (id) "Screenshot chart sebelum terpilih" else "Selected before chart screenshot",
+                                    removeContentDesc = if (id) "Hapus screenshot sebelum" else "Remove before screenshot",
+                                    onPick = {
                                         photoPickerLauncher.launch(
                                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                         )
                                     },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .defaultMinSize(minHeight = 48.dp)
-                                        .testTag("pick_screenshot_button"),
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, colors.border.copy(alpha = 0.7f))
-                                ) {
-                                    Icon(Icons.Default.Image, contentDescription = null, tint = colors.gold, modifier = Modifier.size(20.dp))
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        text = if (screenshotPath == null) {
-                                            if (id) "Unggah Chart Sebelum" else "Upload Before Chart"
-                                        } else {
-                                            if (id) "Ganti Chart Sebelum" else "Replace Before Chart"
-                                        },
-                                        color = colors.textPrimary,
-                                        textAlign = TextAlign.Center,
-                                        maxLines = 2
-                                    )
-                                }
+                                    onRemove = { screenshotPath = null },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    uploadTag = "pick_screenshot_button",
+                                    removeTag = null
+                                )
                             }
                         }
 
                         else -> {
-                            // TAB 3: OUTCOME
-                            TradingCard(contentPadding = PaddingValues(14.dp)) {
+                            // STEP 3: OUTCOME (Zero-Scroll target on RUN, smooth expansion when closed)
+                            // 1. Trade Status Chips: RUN | TP | SL | BEP | CLOSE
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
                                 Text(
-                                    text = if (id) "Eksekusi & Hasil" else "Execution & Outcome",
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = colors.gold
+                                    text = if (id) "Status Trade" else "Trade Status",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.Medium
+                                    ),
+                                    color = FormMutedText
                                 )
-                                Spacer(Modifier.height(10.dp))
-
-                                Text(if (id) "Status Trade" else "Trade Status", style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
-                                Spacer(Modifier.height(6.dp))
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -1026,17 +1333,34 @@ fun TradeFormDialog(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     statusOptions.forEach { opt ->
-                                        FilterPill(
-                                            label = tradeStatusLabel(lang, opt),
-                                            selected = status == opt,
+                                        val isSelected = status == opt
+                                        val statusTint = when (opt) {
+                                            TradeStatus.RUN -> colors.gold
+                                            TradeStatus.TP -> colors.profit
+                                            TradeStatus.SL -> colors.loss
+                                            TradeStatus.BEP -> FormCrispWhite
+                                            TradeStatus.CLOSE -> FormCrispWhite
+                                        }
+                                        val statusBg = when (opt) {
+                                            TradeStatus.RUN -> colors.goldContainer
+                                            TradeStatus.TP -> colors.profitContainer
+                                            TradeStatus.SL -> colors.lossContainer
+                                            else -> FormCrispWhite
+                                        }
+                                        val statusFg = when (opt) {
+                                            TradeStatus.RUN, TradeStatus.TP, TradeStatus.SL -> statusTint
+                                            else -> FormDarkText
+                                        }
+                                        Surface(
                                             onClick = {
                                                 status = opt
                                                 if (opt == TradeStatus.BEP) {
                                                     if (entryText.isNotBlank()) exitPriceText = entryText
-                                                    val totalCosts = (feeDollarText.toDoubleOrNull() ?: 0.0) + (fundingDollarText.toDoubleOrNull() ?: 0.0)
-                                                    val netBep = -totalCosts
+                                                    val totalCosts = (feeDollarText.replace(",", ".").toDoubleOrNull() ?: 0.0) +
+                                                        (fundingDollarText.replace(",", ".").toDoubleOrNull() ?: 0.0)
+                                                    val netBep = bookedPartialPnl - totalCosts
                                                     pnlDollarText = String.format(Locale.US, "%.2f", netBep)
-                                                    if (totalCosts == 0.0) {
+                                                    if (netBep == 0.0) {
                                                         pnlRText = "0.00"
                                                         pnlPercentText = "0.00"
                                                     } else {
@@ -1047,245 +1371,248 @@ fun TradeFormDialog(
                                                     closeTimeMillis = System.currentTimeMillis()
                                                 }
                                             },
-                                            compact = true,
-                                            modifier = Modifier.testTag("status_chip_${opt.name.lowercase()}")
-                                        )
-                                    }
-                                }
-
-                                if (status == TradeStatus.TP || status == TradeStatus.SL) {
-                                    Spacer(Modifier.height(10.dp))
-                                    FilledTonalButton(
-                                        onClick = { autoFillPnlFromTarget() },
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .defaultMinSize(minHeight = 44.dp)
-                                            .testTag("outcome_auto_fill_pnl_button"),
-                                        colors = ButtonDefaults.filledTonalButtonColors(
-                                            containerColor = if (status == TradeStatus.TP) colors.profitContainer else colors.lossContainer,
-                                            contentColor = if (status == TradeStatus.TP) colors.profit else colors.loss
-                                        ),
-                                        shape = RoundedCornerShape(10.dp),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.AutoFixHigh,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Spacer(Modifier.width(6.dp))
-                                        val label = if (status == TradeStatus.TP) {
-                                            if (id) {
-                                                "Isi Otomatis TP (${Formatters.formatUsd(calcResult.projectedTpProfitDollar, true)} · +${String.format(Locale.US, "%.2f", calcResult.riskRewardRatio)}R)"
-                                            } else {
-                                                "Auto-Fill TP (${Formatters.formatUsd(calcResult.projectedTpProfitDollar, true)} · +${String.format(Locale.US, "%.2f", calcResult.riskRewardRatio)}R)"
-                                            }
-                                        } else {
-                                            if (id) {
-                                                "Isi Otomatis SL (${Formatters.formatUsd(calcResult.projectedSlLossDollar)} · -1.00R)"
-                                            } else {
-                                                "Auto-Fill SL (${Formatters.formatUsd(calcResult.projectedSlLossDollar)} · -1.00R)"
+                                            shape = RoundedCornerShape(11.dp),
+                                            color = if (isSelected) statusBg else FormFieldBg,
+                                            border = BorderStroke(
+                                                1.dp,
+                                                if (isSelected) statusTint.copy(alpha = 0.6f) else FormBorderSubtle
+                                            ),
+                                            modifier = Modifier
+                                                .height(40.dp)
+                                                .testTag("status_chip_${opt.name.lowercase()}")
+                                        ) {
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier
+                                                    .fillMaxHeight()
+                                                    .padding(horizontal = 14.dp)
+                                            ) {
+                                                Text(
+                                                    text = tradeStatusLabel(lang, opt),
+                                                    style = MonoTypography.Small.copy(
+                                                        fontSize = 13.5.sp,
+                                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                                    ),
+                                                    color = if (isSelected) statusFg else FormMutedText,
+                                                    maxLines = 1
+                                                )
                                             }
                                         }
-                                        Text(
-                                            text = label,
-                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                            textAlign = TextAlign.Center,
-                                            maxLines = 2
-                                        )
                                     }
-                                }
-
-                                Spacer(Modifier.height(10.dp))
-                                DateFieldTile(
-                                    label = if (id) "Tanggal & Jam Tutup" else "Close Date & Time",
-                                    value = closeTimeMillis?.let { Formatters.formatDateTime(it) } ?: if (id) "Masih Terbuka" else "Still Open",
-                                    onClick = { showCloseDatePicker = true },
-                                    onClear = if (closeTimeMillis != null) ({ closeTimeMillis = null }) else null,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-
-                                Spacer(Modifier.height(10.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    OutlinedTextField(
-                                        value = exitPriceText,
-                                        onValueChange = {
-                                            exitPriceText = it
-                                            syncPnlFromExit(it, feeDollarText, fundingDollarText)
-                                        },
-                                        label = { Text(if (id) "Harga Exit" else "Exit Price", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                        placeholder = { Text("0.00") },
-                                        singleLine = true,
-                                        keyboardOptions = KeyboardOptions(
-                                            keyboardType = KeyboardType.Decimal,
-                                            imeAction = ImeAction.Done
-                                        ),
-                                        keyboardActions = KeyboardActions(onDone = { clearInputFocus() }),
-                                        textStyle = MonoTypography.Small,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("exit_price_input")
-                                    )
-                                    OutlinedTextField(
-                                        value = feeDollarText,
-                                        onValueChange = {
-                                            feeDollarText = it
-                                            syncPnlFromExit(exitPriceText, it, fundingDollarText)
-                                        },
-                                        label = { Text(if (id) "Biaya Trade ($)" else "Trading Fee ($)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                        placeholder = { Text("0.00") },
-                                        singleLine = true,
-                                        keyboardOptions = KeyboardOptions(
-                                            keyboardType = KeyboardType.Decimal,
-                                            imeAction = ImeAction.Done
-                                        ),
-                                        keyboardActions = KeyboardActions(onDone = { clearInputFocus() }),
-                                        textStyle = MonoTypography.Small,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("fee_dollar_input")
-                                    )
-                                }
-
-                                Spacer(Modifier.height(10.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    OutlinedTextField(
-                                        value = fundingDollarText,
-                                        onValueChange = {
-                                            fundingDollarText = it
-                                            syncPnlFromExit(exitPriceText, feeDollarText, it)
-                                        },
-                                        label = { Text("Funding ($)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                        placeholder = { Text("0.00") },
-                                        singleLine = true,
-                                        keyboardOptions = KeyboardOptions(
-                                            keyboardType = KeyboardType.Text,
-                                            imeAction = ImeAction.Done
-                                        ),
-                                        keyboardActions = KeyboardActions(onDone = { clearInputFocus() }),
-                                        textStyle = MonoTypography.Small,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("funding_dollar_input")
-                                    )
-                                    OutlinedTextField(
-                                        value = pnlDollarText,
-                                        onValueChange = {
-                                            pnlDollarText = it
-                                            syncMetricsFromManualNetPnl(it)
-                                        },
-                                        label = { Text(if (id) "PnL Bersih ($)" else "Net PnL ($)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                        placeholder = { Text("0.00") },
-                                        singleLine = true,
-                                        keyboardOptions = KeyboardOptions(
-                                            keyboardType = KeyboardType.Text,
-                                            imeAction = ImeAction.Done
-                                        ),
-                                        keyboardActions = KeyboardActions(onDone = { clearInputFocus() }),
-                                        textStyle = MonoTypography.Small,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("pnl_dollar_input")
-                                    )
-                                }
-
-                                Spacer(Modifier.height(10.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    OutlinedTextField(
-                                        value = pnlRText,
-                                        onValueChange = { pnlRText = it },
-                                        label = { Text("PnL (R)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                        placeholder = { Text("+3.0 / -1.0") },
-                                        singleLine = true,
-                                        keyboardOptions = KeyboardOptions(
-                                            keyboardType = KeyboardType.Text,
-                                            imeAction = ImeAction.Done
-                                        ),
-                                        keyboardActions = KeyboardActions(onDone = { clearInputFocus() }),
-                                        textStyle = MonoTypography.Small,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("pnl_r_input")
-                                    )
-                                    OutlinedTextField(
-                                        value = pnlPercentText,
-                                        onValueChange = { pnlPercentText = it },
-                                        label = { Text("PnL (%)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                        placeholder = { Text("+12.5") },
-                                        singleLine = true,
-                                        keyboardOptions = KeyboardOptions(
-                                            keyboardType = KeyboardType.Text,
-                                            imeAction = ImeAction.Done
-                                        ),
-                                        keyboardActions = KeyboardActions(onDone = { clearInputFocus() }),
-                                        textStyle = MonoTypography.Small,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("pnl_percent_input")
-                                    )
                                 }
                             }
 
-                            TradingCard(contentPadding = PaddingValues(14.dp)) {
-                                Text(
-                                    text = if (id) "Ulasan Pasca-Trade" else "Post-Trade Review",
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = colors.gold
-                                )
-                                Spacer(Modifier.height(10.dp))
-
-                                Text(if (id) "Emosi Sesudah" else "Emotion After", style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
-                                Spacer(Modifier.height(6.dp))
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                            // 2. Exit / Fee / Funding / Close Time / PnL (Shown when closed: TP | SL | BEP | CLOSE)
+                            AnimatedVisibility(
+                                visible = status != TradeStatus.RUN,
+                                enter = expandVertically() + fadeIn(),
+                                exit = shrinkVertically() + fadeOut()
+                            ) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    EmotionAfterPresets.forEach { preset ->
-                                        FilterPill(
-                                            label = disciplineCategoryLabel(lang, preset),
-                                            selected = emotionAfter.equals(preset, ignoreCase = true),
-                                            onClick = { emotionAfter = preset },
-                                            compact = true
+                                    if (status == TradeStatus.TP || status == TradeStatus.SL) {
+                                        FilledTonalButton(
+                                            onClick = { autoFillPnlFromTarget() },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .defaultMinSize(minHeight = 42.dp)
+                                                .testTag("outcome_auto_fill_pnl_button"),
+                                            colors = ButtonDefaults.filledTonalButtonColors(
+                                                containerColor = if (status == TradeStatus.TP) colors.profitContainer else colors.lossContainer,
+                                                contentColor = if (status == TradeStatus.TP) colors.profit else colors.loss
+                                            ),
+                                            shape = RoundedCornerShape(11.dp),
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.AutoFixHigh,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(Modifier.width(6.dp))
+                                            val remainingFraction = remainingPct / 100.0
+                                            val previewTpDollar = bookedPartialPnl + (calcResult.projectedTpProfitDollar * remainingFraction)
+                                            val previewTpR = if (existingPartials.isNotEmpty() && calcResult.riskAmountDollar > 0.0) {
+                                                previewTpDollar / calcResult.riskAmountDollar
+                                            } else {
+                                                calcResult.riskRewardRatio
+                                            }
+                                            val previewSlDollar = bookedPartialPnl + (calcResult.projectedSlLossDollar * remainingFraction)
+                                            val previewSlR = if (existingPartials.isNotEmpty() && calcResult.riskAmountDollar > 0.0) {
+                                                previewSlDollar / calcResult.riskAmountDollar
+                                            } else {
+                                                -1.0
+                                            }
+                                            val label = if (status == TradeStatus.TP) {
+                                                if (id) {
+                                                    "Isi Otomatis TP (${Formatters.formatUsd(previewTpDollar, showSign = true, masked = isPrivacyMode)} · +${String.format(Locale.US, "%.2f", previewTpR)}R)"
+                                                } else {
+                                                    "Auto-Fill TP (${Formatters.formatUsd(previewTpDollar, showSign = true, masked = isPrivacyMode)} · +${String.format(Locale.US, "%.2f", previewTpR)}R)"
+                                                }
+                                            } else {
+                                                if (id) {
+                                                    "Isi Otomatis SL (${Formatters.formatUsd(previewSlDollar, masked = isPrivacyMode)} · ${String.format(Locale.US, "%.2f", previewSlR)}R)"
+                                                } else {
+                                                    "Auto-Fill SL (${Formatters.formatUsd(previewSlDollar, masked = isPrivacyMode)} · ${String.format(Locale.US, "%.2f", previewSlR)}R)"
+                                                }
+                                            }
+                                            Text(
+                                                text = label,
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontSize = 13.5.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                ),
+                                                textAlign = TextAlign.Center,
+                                                maxLines = 2
+                                            )
+                                        }
+                                    }
+
+                                    DateFieldTile(
+                                        label = if (id) "Tanggal & Jam Tutup" else "Close Date & Time",
+                                        value = closeTimeMillis?.let { Formatters.formatDateTime(it) } ?: if (id) "Masih Terbuka" else "Still Open",
+                                        onClick = { showCloseDatePicker = true },
+                                        onClear = if (closeTimeMillis != null) ({ closeTimeMillis = null }) else null,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        StealthFormInputField(
+                                            label = if (id) "Harga Exit" else "Exit Price",
+                                            value = exitPriceText,
+                                            onValueChange = {
+                                                exitPriceText = it
+                                                syncPnlFromExit(it, feeDollarText, fundingDollarText)
+                                            },
+                                            placeholder = "0.00",
+                                            keyboardOptions = KeyboardOptions(
+                                                keyboardType = KeyboardType.Decimal,
+                                                imeAction = ImeAction.Done
+                                            ),
+                                            keyboardActions = KeyboardActions(onDone = { clearInputFocus() }),
+                                            modifier = Modifier.weight(1f),
+                                            fieldModifier = Modifier.testTag("exit_price_input")
+                                        )
+                                        StealthFormInputField(
+                                            label = if (id) "Biaya ($)" else "Fee ($)",
+                                            value = feeDollarText,
+                                            onValueChange = {
+                                                feeDollarText = it
+                                                syncPnlFromExit(exitPriceText, it, fundingDollarText)
+                                            },
+                                            placeholder = "0.00",
+                                            keyboardOptions = KeyboardOptions(
+                                                keyboardType = KeyboardType.Decimal,
+                                                imeAction = ImeAction.Done
+                                            ),
+                                            keyboardActions = KeyboardActions(onDone = { clearInputFocus() }),
+                                            modifier = Modifier.weight(1f),
+                                            fieldModifier = Modifier.testTag("fee_dollar_input")
+                                        )
+                                        StealthFormInputField(
+                                            label = "Funding ($)",
+                                            value = fundingDollarText,
+                                            onValueChange = {
+                                                fundingDollarText = it
+                                                syncPnlFromExit(exitPriceText, feeDollarText, it)
+                                            },
+                                            placeholder = "0.00",
+                                            keyboardOptions = KeyboardOptions(
+                                                keyboardType = KeyboardType.Text,
+                                                imeAction = ImeAction.Done
+                                            ),
+                                            keyboardActions = KeyboardActions(onDone = { clearInputFocus() }),
+                                            modifier = Modifier.weight(1f),
+                                            fieldModifier = Modifier.testTag("funding_dollar_input")
+                                        )
+                                    }
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        StealthFormInputField(
+                                            label = if (id) "PnL Bersih ($)" else "Net PnL ($)",
+                                            value = pnlDollarText,
+                                            onValueChange = {
+                                                pnlDollarText = it
+                                                syncMetricsFromManualNetPnl(it)
+                                            },
+                                            placeholder = "0.00",
+                                            keyboardOptions = KeyboardOptions(
+                                                keyboardType = KeyboardType.Text,
+                                                imeAction = ImeAction.Done
+                                            ),
+                                            keyboardActions = KeyboardActions(onDone = { clearInputFocus() }),
+                                            modifier = Modifier.weight(1f),
+                                            fieldModifier = Modifier.testTag("pnl_dollar_input")
+                                        )
+                                        StealthFormInputField(
+                                            label = "PnL (R)",
+                                            value = pnlRText,
+                                            onValueChange = { pnlRText = it },
+                                            placeholder = "+3.0",
+                                            keyboardOptions = KeyboardOptions(
+                                                keyboardType = KeyboardType.Text,
+                                                imeAction = ImeAction.Done
+                                            ),
+                                            keyboardActions = KeyboardActions(onDone = { clearInputFocus() }),
+                                            modifier = Modifier.weight(1f),
+                                            fieldModifier = Modifier.testTag("pnl_r_input")
+                                        )
+                                        StealthFormInputField(
+                                            label = "PnL (%)",
+                                            value = pnlPercentText,
+                                            onValueChange = { pnlPercentText = it },
+                                            placeholder = "+12.5",
+                                            keyboardOptions = KeyboardOptions(
+                                                keyboardType = KeyboardType.Text,
+                                                imeAction = ImeAction.Done
+                                            ),
+                                            keyboardActions = KeyboardActions(onDone = { clearInputFocus() }),
+                                            modifier = Modifier.weight(1f),
+                                            fieldModifier = Modifier.testTag("pnl_percent_input")
                                         )
                                     }
                                 }
-                                Spacer(Modifier.height(10.dp))
-                                OutlinedTextField(
-                                    value = emotionAfter,
-                                    onValueChange = { emotionAfter = it },
-                                    label = { Text(if (id) "Atau emosi pasca-trade kustom" else "Or custom post-trade emotion") },
-                                    singleLine = true,
-                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                                    keyboardActions = KeyboardActions(onDone = { clearInputFocus() }),
-                                    modifier = Modifier.fillMaxWidth()
-                                )
+                            }
 
-                                Spacer(Modifier.height(14.dp))
+                            // 3. Execution Grade Slider
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(if (id) "Nilai Eksekusi" else "Execution Grade", style = MaterialTheme.typography.labelLarge, color = colors.textPrimary)
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(colors.goldContainer)
-                                            .padding(horizontal = 12.dp, vertical = 5.dp)
+                                    Text(
+                                        text = if (id) "Nilai Eksekusi" else "Execution Grade",
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontSize = 13.5.sp,
+                                            fontWeight = FontWeight.Medium
+                                        ),
+                                        color = FormMutedText
+                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = FormFieldBg,
+                                        border = BorderStroke(1.dp, FormBorderSubtle)
                                     ) {
                                         Text(
                                             text = "$grade / 10",
-                                            style = MonoTypography.Small.copy(fontWeight = FontWeight.Bold),
-                                            color = colors.gold
+                                            style = MonoTypography.Small.copy(
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.Bold
+                                            ),
+                                            color = colors.gold,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                         )
                                     }
                                 }
@@ -1295,181 +1622,216 @@ fun TradeFormDialog(
                                     valueRange = 1f..10f,
                                     steps = 8,
                                     colors = SliderDefaults.colors(
-                                        thumbColor = colors.gold,
-                                        activeTrackColor = colors.gold
+                                        thumbColor = FormCrispWhite,
+                                        activeTrackColor = colors.gold,
+                                        inactiveTrackColor = FormFieldBg
                                     )
                                 )
+                            }
 
-                                Spacer(Modifier.height(8.dp))
-                                OutlinedTextField(
-                                    value = lessonLearned,
-                                    onValueChange = { lessonLearned = it },
-                                    label = { Text(if (id) "Pelajaran (1 kalimat)" else "Lesson Learned (1 sentence)") },
-                                    placeholder = { Text(if (id) "Apa yang perlu diulang atau diperbaiki..." else "What to repeat or fix next time...") },
-                                    singleLine = false,
-                                    maxLines = 3,
+                            // 4. Emotion After (Horizontal Chips + Custom Input)
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = if (id) "Emosi Sesudah" else "Emotion After",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.Medium
+                                    ),
+                                    color = FormMutedText
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    EmotionAfterPresets.forEach { preset ->
+                                        StealthOptionChip(
+                                            label = disciplineCategoryLabel(lang, preset),
+                                            selected = emotionAfter.equals(preset, ignoreCase = true),
+                                            onClick = { emotionAfter = preset }
+                                        )
+                                    }
+                                }
+                                StealthFormInputField(
+                                    label = "",
+                                    value = emotionAfter,
+                                    onValueChange = { emotionAfter = it },
+                                    placeholder = if (id) "Atau emosi pasca-trade kustom" else "Or custom post-trade emotion",
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                    keyboardActions = KeyboardActions(onDone = { clearInputFocus() }),
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.5.sp),
+                                    fieldHeight = 42.dp,
                                     modifier = Modifier.fillMaxWidth()
                                 )
+                            }
 
-                                Spacer(Modifier.height(14.dp))
-                                Text(if (id) "Chart Sesudah (Exit / Hasil)" else "After Chart (Exit / Result)", style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
-                                Spacer(Modifier.height(8.dp))
+                            // 5. Lesson Learned
+                            StealthFormTextArea(
+                                label = if (id) "Pelajaran (1 kalimat)" else "Lesson Learned (1 sentence)",
+                                value = lessonLearned,
+                                onValueChange = { lessonLearned = it },
+                                placeholder = if (id) "Apa yang perlu diulang atau diperbaiki..." else "What to repeat or fix next time...",
+                                minLines = 2,
+                                maxLines = 3
+                            )
 
-                                if (!afterScreenshotPath.isNullOrBlank() && File(afterScreenshotPath!!).exists()) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(180.dp)
-                                            .clip(RoundedCornerShape(10.dp))
-                                    ) {
-                                        AsyncImage(
-                                            model = File(afterScreenshotPath!!),
-                                            contentDescription = if (id) "Screenshot chart sesudah terpilih" else "Selected after chart screenshot",
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier.fillMaxSize()
-                                        )
-                                        IconButton(
-                                            onClick = { afterScreenshotPath = null },
-                                            modifier = Modifier
-                                                .align(Alignment.TopEnd)
-                                                .padding(8.dp)
-                                                .size(48.dp)
-                                                .clip(CircleShape)
-                                                .background(colors.background.copy(alpha = 0.85f))
-                                                .testTag("remove_after_screenshot_button")
-                                        ) {
-                                            Icon(Icons.Default.Delete, contentDescription = if (id) "Hapus screenshot sesudah" else "Remove after screenshot", tint = colors.loss, modifier = Modifier.size(20.dp))
-                                        }
-                                    }
-                                    Spacer(Modifier.height(10.dp))
-                                }
-
-                                OutlinedButton(
-                                    onClick = {
+                            // 6. After Chart Uploader
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = if (id) "Chart Sesudah (Exit / Hasil)" else "After Chart (Exit / Result)",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.Medium
+                                    ),
+                                    color = FormMutedText
+                                )
+                                StealthChartUploadTile(
+                                    title = if (id) "Unggah Chart Sesudah" else "Upload After Chart",
+                                    imagePath = afterScreenshotPath,
+                                    contentDesc = if (id) "Screenshot chart sesudah terpilih" else "Selected after chart screenshot",
+                                    removeContentDesc = if (id) "Hapus screenshot sesudah" else "Remove after screenshot",
+                                    onPick = {
                                         afterPhotoPickerLauncher.launch(
                                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                         )
                                     },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .defaultMinSize(minHeight = 48.dp)
-                                        .testTag("pick_after_screenshot_button"),
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, colors.border.copy(alpha = 0.7f))
-                                ) {
-                                    Icon(Icons.Default.Image, contentDescription = null, tint = colors.gold, modifier = Modifier.size(20.dp))
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        text = if (afterScreenshotPath == null) {
-                                            if (id) "Unggah Chart Sesudah" else "Upload After Chart"
-                                        } else {
-                                            if (id) "Ganti Chart Sesudah" else "Replace After Chart"
-                                        },
-                                        color = colors.textPrimary,
-                                        textAlign = TextAlign.Center,
-                                        maxLines = 2
-                                    )
-                                }
+                                    onRemove = { afterScreenshotPath = null },
+                                    tileHeight = if (!afterScreenshotPath.isNullOrBlank() && File(afterScreenshotPath!!).exists()) 128.dp else 72.dp,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    uploadTag = "pick_after_screenshot_button",
+                                    removeTag = "remove_after_screenshot_button"
+                                )
                             }
                         }
                     }
+                }
+            }
+        }
+
+        // Pinned Bottom Action Bar: < Cancel / < Back (left) | Next > + Save Trade (right)
+        HorizontalDivider(thickness = 1.dp, color = FormDividerSubtle)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                onClick = {
+                    clearInputFocus()
+                    if (selectedTab > 0) {
+                        selectedTab = (selectedTab - 1).coerceAtLeast(0)
+                    } else {
+                        onDismiss()
+                    }
+                },
+                shape = RoundedCornerShape(50),
+                color = Color.Transparent,
+                border = BorderStroke(1.dp, FormBorderSubtle),
+                modifier = Modifier
+                    .height(42.dp)
+                    .testTag("trade_form_back_button")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                        contentDescription = null,
+                        tint = FormMutedText,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = if (selectedTab > 0) str("back") else str("cancel"),
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = FormMutedText,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (selectedTab < tabTitles.lastIndex) {
+                    Surface(
+                        onClick = {
+                            clearInputFocus()
+                            selectedTab = (selectedTab + 1).coerceAtMost(tabTitles.lastIndex)
+                        },
+                        shape = RoundedCornerShape(50),
+                        color = FormPillInactiveBg,
+                        border = BorderStroke(1.dp, FormBorderSubtle),
+                        modifier = Modifier
+                            .height(42.dp)
+                            .testTag("trade_form_next_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = if (id) "Lanjut" else "Next",
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                color = FormCrispWhite,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = FormCrispWhite,
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
                     }
-
-                    Spacer(Modifier.height(8.dp))
                 }
 
-            // 5. COMPACT BOTTOM STEP NAVIGATION BAR
-            HorizontalDivider(color = colors.border.copy(alpha = 0.55f))
-            Surface(color = colors.surface) {
-                Row(
+                Button(
+                    onClick = {
+                        clearInputFocus()
+                        attemptSave()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = FormCrispWhite,
+                        contentColor = FormDarkText
+                    ),
+                    shape = RoundedCornerShape(50),
+                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 0.dp),
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .height(42.dp)
+                        .pressScale(0.97f)
+                        .testTag("save_trade_button")
                 ) {
-                    if (selectedTab > 0) {
-                        OutlinedButton(
-                            onClick = {
-                                clearInputFocus()
-                                selectedTab = (selectedTab - 1).coerceAtLeast(0)
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, colors.border.copy(alpha = 0.7f)),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                            modifier = Modifier
-                                .height(40.dp)
-                                .testTag("trade_form_back_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = null,
-                                tint = colors.textSecondary,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text(str("back"), color = colors.textPrimary, maxLines = 1)
-                        }
-                    } else {
-                        Spacer(Modifier.width(68.dp))
-                    }
-
                     Text(
-                        text = "${selectedTab + 1} / 3 · ${tabTitles[selectedTab]}",
-                        style = MonoTypography.Tiny.copy(fontWeight = FontWeight.Medium),
-                        color = colors.textSecondary,
-                        textAlign = TextAlign.Center,
+                        text = if (id) "Simpan Trade" else "Save Trade",
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = FormDarkText,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
+                        softWrap = false
                     )
-
-                    if (selectedTab < tabTitles.lastIndex) {
-                        FilledTonalButton(
-                            onClick = {
-                                clearInputFocus()
-                                selectedTab = (selectedTab + 1).coerceAtMost(tabTitles.lastIndex)
-                            },
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = colors.goldContainer,
-                                contentColor = colors.gold
-                            ),
-                            shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                            modifier = Modifier
-                                .height(40.dp)
-                                .testTag("trade_form_next_button")
-                        ) {
-                            Text(if (id) "Lanjut" else "Next", fontWeight = FontWeight.Bold, maxLines = 1)
-                            Spacer(Modifier.width(4.dp))
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                                contentDescription = null,
-                                modifier = Modifier.size(15.dp)
-                            )
-                        }
-                    } else {
-                        Button(
-                            onClick = {
-                                clearInputFocus()
-                                attemptSave()
-                            },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = colors.gold,
-                                contentColor = colors.background
-                            ),
-                            shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                            modifier = Modifier
-                                .height(40.dp)
-                                .testTag("trade_form_bottom_save_button")
-                        ) {
-                            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(15.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(str("save"), fontWeight = FontWeight.Bold, maxLines = 1)
-                        }
-                    }
                 }
             }
         }
@@ -1488,129 +1850,6 @@ fun TradeFormDialog(
             initialMillis = closeTimeMillis ?: System.currentTimeMillis(),
             onConfirm = { closeTimeMillis = it },
             onDismiss = { showCloseDatePicker = false }
-        )
-    }
-
-    if (showAddAccountDialog) {
-        var newName by remember { mutableStateOf("") }
-        var newBal by remember { mutableStateOf("5000") }
-        AlertDialog(
-            onDismissRequest = { showAddAccountDialog = false },
-            title = { Text(if (id) "Tambah Akun Trading" else "Add Trading Account") },
-            text = {
-                ClearFocusOnKeyboardDismiss()
-                val dialogFocus = LocalFocusManager.current
-                val dialogKeyboard = LocalSoftwareKeyboardController.current
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = newName,
-                        onValueChange = { newName = it },
-                        label = { Text(str("account_name")) },
-                        placeholder = { Text(if (id) "mis., Akun Sub Bybit" else "e.g., Bybit Sub Account") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(
-                            onDone = {
-                                dialogFocus.clearFocus()
-                                dialogKeyboard?.hide()
-                            }
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = newBal,
-                        onValueChange = { newBal = it },
-                        label = { Text(if (id) "Saldo Awal ($)" else "Starting Balance ($)") },
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Decimal,
-                            imeAction = ImeAction.Done
-                        ),
-                        keyboardActions = KeyboardActions(
-                            onDone = {
-                                dialogFocus.clearFocus()
-                                dialogKeyboard?.hide()
-                            }
-                        ),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
-            confirmButton = {
-                val dialogFocus = LocalFocusManager.current
-                val dialogKeyboard = LocalSoftwareKeyboardController.current
-                TextButton(
-                    onClick = {
-                        dialogFocus.clearFocus()
-                        dialogKeyboard?.hide()
-                        val bal = newBal.toDoubleOrNull() ?: 1000.0
-                        if (newName.isNotBlank()) {
-                            onAddAccount(newName, bal) { newId ->
-                                selectedAccountId = newId
-                                balanceText = String.format(Locale.US, "%.2f", bal)
-                            }
-                            showAddAccountDialog = false
-                        }
-                    },
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                ) { Text(str("add")) }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { showAddAccountDialog = false },
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                ) { Text(str("cancel")) }
-            }
-        )
-    }
-
-    if (showAddStrategyDialog) {
-        var newStrat by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showAddStrategyDialog = false },
-            title = { Text(if (id) "Tambah Strategi Kustom" else "Add Custom Strategy") },
-            text = {
-                ClearFocusOnKeyboardDismiss()
-                val dialogFocus = LocalFocusManager.current
-                val dialogKeyboard = LocalSoftwareKeyboardController.current
-                OutlinedTextField(
-                    value = newStrat,
-                    onValueChange = { newStrat = it },
-                    label = { Text(if (id) "Nama Strategi" else "Strategy Name") },
-                    placeholder = { Text(if (id) "mis., Liquidity Sweep" else "e.g., Liquidity Sweep") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(
-                        onDone = {
-                            dialogFocus.clearFocus()
-                            dialogKeyboard?.hide()
-                        }
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            },
-            confirmButton = {
-                val dialogFocus = LocalFocusManager.current
-                val dialogKeyboard = LocalSoftwareKeyboardController.current
-                TextButton(
-                    onClick = {
-                        dialogFocus.clearFocus()
-                        dialogKeyboard?.hide()
-                        if (newStrat.isNotBlank()) {
-                            onAddStrategy(newStrat.trim())
-                            strategyText = newStrat.trim()
-                            showAddStrategyDialog = false
-                        }
-                    },
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                ) { Text(str("add")) }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { showAddStrategyDialog = false },
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                ) { Text(str("cancel")) }
-            }
         )
     }
 
@@ -1723,6 +1962,675 @@ fun TradeFormDialog(
 }
 
 @Composable
+private fun StealthStepTabBar(
+    options: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    tagPrefix: String,
+    modifier: Modifier = Modifier,
+    errorIndices: Set<Int> = emptySet()
+) {
+    val colors = LocalTradingColors.current
+    Surface(
+        modifier = modifier
+            .wrapContentWidth()
+            .height(34.dp),
+        shape = RoundedCornerShape(50),
+        color = FormTabContainerBg,
+        border = BorderStroke(1.dp, FormDividerSubtle)
+    ) {
+        Row(
+            modifier = Modifier
+                .wrapContentWidth()
+                .fillMaxHeight()
+                .horizontalScroll(rememberScrollState())
+                .padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            options.forEachIndexed { index, label ->
+                val isSelected = index == selectedIndex
+                val hasError = index in errorIndices
+                val bg by animateColorAsState(
+                    targetValue = if (isSelected) FormCrispWhite else Color.Transparent,
+                    animationSpec = tween(durationMillis = 150),
+                    label = "form_tab_bg_$index"
+                )
+                val fg by animateColorAsState(
+                    targetValue = if (isSelected) FormDarkText else FormMutedText,
+                    animationSpec = tween(durationMillis = 150),
+                    label = "form_tab_fg_$index"
+                )
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(50))
+                        .background(bg)
+                        .clickable(role = Role.Tab) { onSelect(index) }
+                        .padding(horizontal = 12.dp)
+                        .testTag("${tagPrefix}_$index")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = fg,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        if (hasError) {
+                            Box(
+                                modifier = Modifier
+                                    .padding(start = 4.dp)
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isSelected) FormDarkText else colors.loss)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StealthTagsPickerSection(
+    availableTags: List<String>,
+    selectedTags: List<String>,
+    onToggleTag: (String) -> Unit
+) {
+    val colors = LocalTradingColors.current
+    val lang = LocalAppLanguage.current
+    val id = isIndonesian(lang)
+    val haptics = LocalHapticFeedback.current
+
+    val mergedOptions = remember(availableTags, selectedTags) {
+        val seen = LinkedHashSet<String>()
+        val list = mutableListOf<String>()
+        (availableTags + selectedTags).forEach { raw ->
+            val cleaned = TradeTagCodec.normalize(raw)
+            if (cleaned.isNotEmpty() && seen.add(cleaned.lowercase())) {
+                list.add(cleaned)
+            }
+        }
+        list
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = str("custom_tags"),
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Medium
+                ),
+                color = FormMutedText
+            )
+            if (selectedTags.isNotEmpty()) {
+                Text(
+                    text = if (id) "${selectedTags.size} dipilih" else "${selectedTags.size} selected",
+                    style = MonoTypography.Tiny.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                    color = colors.gold,
+                    maxLines = 1
+                )
+            }
+        }
+
+        if (mergedOptions.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                mergedOptions.forEachIndexed { idx, tag ->
+                    val isSelected = selectedTags.any { it.equals(tag, ignoreCase = true) }
+                    Surface(
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onToggleTag(tag)
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (isSelected) FormCrispWhite else FormFieldBg,
+                        border = if (isSelected) null else BorderStroke(1.dp, FormBorderSubtle),
+                        modifier = Modifier
+                            .height(34.dp)
+                            .testTag("form_tag_chip_$idx")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .padding(horizontal = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = null,
+                                    tint = FormDarkText,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            }
+                            Text(
+                                text = tag,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontSize = 13.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                ),
+                                color = if (isSelected) FormDarkText else FormMutedText,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+            Text(
+                text = if (id) "Belum ada tag — atur di Pengaturan" else "No tags yet — manage in Settings",
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                color = FormPlaceholderText
+            )
+        }
+    }
+}
+
+@Composable
+private fun StealthChartUploadTile(
+    title: String,
+    imagePath: String?,
+    contentDesc: String,
+    removeContentDesc: String,
+    onPick: () -> Unit,
+    onRemove: () -> Unit,
+    modifier: Modifier = Modifier,
+    tileHeight: androidx.compose.ui.unit.Dp = 86.dp,
+    uploadTag: String,
+    removeTag: String? = null
+) {
+    val colors = LocalTradingColors.current
+    val hasImage = !imagePath.isNullOrBlank() && File(imagePath).exists()
+
+    if (hasImage) {
+        Box(
+            modifier = modifier
+                .height(tileHeight)
+                .clip(RoundedCornerShape(12.dp))
+                .clickable(onClick = onPick)
+                .testTag(uploadTag)
+        ) {
+            AsyncImage(
+                model = File(imagePath!!),
+                contentDescription = contentDesc,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.BottomCenter)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.78f))
+                        )
+                    )
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    color = FormCrispWhite,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            IconButton(
+                onClick = onRemove,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(4.dp)
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(FormScreenBg.copy(alpha = 0.85f))
+                    .let { if (removeTag != null) it.testTag(removeTag) else it }
+            ) {
+                Icon(
+                    Icons.Default.Delete,
+                    contentDescription = removeContentDesc,
+                    tint = colors.loss,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+    } else {
+        Surface(
+            onClick = onPick,
+            modifier = modifier
+                .height(tileHeight)
+                .testTag(uploadTag),
+            shape = RoundedCornerShape(12.dp),
+            color = FormFieldBg,
+            border = BorderStroke(1.dp, FormBorderSubtle)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Image,
+                    contentDescription = null,
+                    tint = colors.gold,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    color = FormCrispWhite,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StealthDirectionToggle(
+    selected: TradeSide,
+    isFuture: Boolean,
+    onSelect: (TradeSide) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalTradingColors.current
+    Surface(
+        modifier = modifier.height(46.dp),
+        shape = RoundedCornerShape(12.dp),
+        color = FormFieldBg,
+        border = BorderStroke(1.dp, FormBorderSubtle)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TradeSide.entries.forEach { option ->
+                val isEnabled = isFuture || option == TradeSide.LONG
+                val isSelected = selected == option
+                val accent = if (option == TradeSide.LONG) colors.profit else colors.loss
+                val accentBg = if (option == TradeSide.LONG) colors.profitContainer else colors.lossContainer
+                val bg by animateColorAsState(
+                    targetValue = if (isSelected) accentBg else Color.Transparent,
+                    animationSpec = tween(150),
+                    label = "form_side_bg_${option.name}"
+                )
+                val fg by animateColorAsState(
+                    targetValue = if (isSelected) accent else FormMutedText,
+                    animationSpec = tween(150),
+                    label = "form_side_fg_${option.name}"
+                )
+                Surface(
+                    onClick = { if (isEnabled) onSelect(option) },
+                    enabled = isEnabled,
+                    shape = RoundedCornerShape(9.dp),
+                    color = bg,
+                    border = if (isSelected) BorderStroke(0.8.dp, accent.copy(alpha = 0.5f)) else null,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = if (isEnabled) 1f else 0.32f }
+                        .testTag("calc_side_${option.name.lowercase()}")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = option.label,
+                            style = MonoTypography.Small.copy(
+                                fontSize = 13.sp,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                            ),
+                            color = fg,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StealthFormInputField(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    fieldModifier: Modifier = Modifier,
+    placeholder: String = "",
+    isError: Boolean = false,
+    leadingIcon: ImageVector? = null,
+    fieldHeight: androidx.compose.ui.unit.Dp = 46.dp,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+    textStyle: TextStyle = MonoTypography.Small.copy(fontSize = 15.sp, fontWeight = FontWeight.Medium)
+) {
+    val colors = LocalTradingColors.current
+    var isFocused by remember { mutableStateOf(false) }
+    val resolvedBorder = when {
+        isError -> BorderStroke(1.dp, colors.loss)
+        isFocused -> BorderStroke(1.dp, Color.White.copy(alpha = 0.35f))
+        else -> BorderStroke(1.dp, FormBorderSubtle)
+    }
+    val resolvedTextStyle = textStyle.copy(color = FormCrispWhite)
+
+    Column(modifier = modifier) {
+        if (label.isNotEmpty()) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Medium
+                ),
+                color = if (isError) colors.loss else FormMutedText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(6.dp))
+        }
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = FormFieldBg,
+            border = resolvedBorder,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(fieldHeight)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (leadingIcon != null) {
+                    Icon(
+                        imageVector = leadingIcon,
+                        contentDescription = null,
+                        tint = FormMutedText,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    singleLine = true,
+                    textStyle = resolvedTextStyle,
+                    cursorBrush = SolidColor(FormCrispWhite),
+                    keyboardOptions = keyboardOptions,
+                    keyboardActions = keyboardActions,
+                    modifier = fieldModifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .onFocusChanged { isFocused = it.isFocused },
+                    decorationBox = { innerTextField ->
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            if (value.isEmpty() && placeholder.isNotEmpty()) {
+                                Text(
+                                    text = placeholder,
+                                    style = resolvedTextStyle.copy(color = FormPlaceholderText),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            innerTextField()
+                        }
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StealthFormTextArea(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    minLines: Int = 2,
+    maxLines: Int = 3,
+    modifier: Modifier = Modifier,
+    fieldModifier: Modifier = Modifier
+) {
+    var isFocused by remember { mutableStateOf(false) }
+    val resolvedBorder = if (isFocused) {
+        BorderStroke(1.dp, Color.White.copy(alpha = 0.35f))
+    } else {
+        BorderStroke(1.dp, FormBorderSubtle)
+    }
+    val textStyle = MaterialTheme.typography.bodyMedium.copy(
+        fontSize = 14.5.sp,
+        lineHeight = 20.sp,
+        color = FormCrispWhite
+    )
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        if (label.isNotEmpty()) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Medium
+                ),
+                color = FormMutedText
+            )
+            Spacer(Modifier.height(6.dp))
+        }
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = FormFieldBg,
+            border = resolvedBorder,
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = (minLines * 28).dp)
+        ) {
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                minLines = minLines,
+                maxLines = maxLines,
+                textStyle = textStyle,
+                cursorBrush = SolidColor(FormCrispWhite),
+                modifier = fieldModifier
+                    .fillMaxWidth()
+                    .padding(12.dp)
+                    .onFocusChanged { isFocused = it.isFocused },
+                decorationBox = { innerTextField ->
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        if (value.isEmpty() && placeholder.isNotEmpty()) {
+                            Text(
+                                text = placeholder,
+                                style = textStyle.copy(color = FormPlaceholderText)
+                            )
+                        }
+                        innerTextField()
+                    }
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun StealthFormSelectorField(
+    label: String,
+    value: String,
+    trailingIcon: ImageVector,
+    highlighted: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    triggerModifier: Modifier = Modifier,
+    textStyle: TextStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp, fontWeight = FontWeight.Medium)
+) {
+    Column(modifier = modifier) {
+        if (label.isNotEmpty()) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Medium
+                ),
+                color = FormMutedText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(6.dp))
+        }
+        Surface(
+            onClick = onClick,
+            shape = RoundedCornerShape(12.dp),
+            color = FormFieldBg,
+            border = BorderStroke(
+                1.dp,
+                if (highlighted) Color.White.copy(alpha = 0.32f) else FormBorderSubtle
+            ),
+            modifier = triggerModifier
+                .fillMaxWidth()
+                .height(46.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(start = 12.dp, end = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = value,
+                    style = textStyle,
+                    color = FormCrispWhite,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(Modifier.width(4.dp))
+                Icon(
+                    imageVector = trailingIcon,
+                    contentDescription = null,
+                    tint = FormMutedText,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StealthOptionChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(10.dp),
+        color = if (selected) FormCrispWhite else FormFieldBg,
+        border = if (selected) null else BorderStroke(1.dp, FormBorderSubtle),
+        modifier = Modifier.height(36.dp)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxHeight()
+                .padding(horizontal = 12.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontSize = 13.5.sp,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                ),
+                color = if (selected) FormDarkText else FormMutedText,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun FormReadoutCell(
+    label: String,
+    primary: String,
+    secondary: String,
+    modifier: Modifier = Modifier,
+    primaryColor: Color? = null,
+    secondaryColor: Color? = null
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
+            color = FormMutedText,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = primary,
+            style = MonoTypography.Small.copy(
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold
+            ),
+            color = primaryColor ?: FormCrispWhite,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = secondary,
+            style = MonoTypography.Tiny.copy(
+                fontSize = 11.5.sp,
+                lineHeight = 14.sp
+            ),
+            color = secondaryColor ?: FormMutedText,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
 private fun DateFieldTile(
     label: String,
     value: String,
@@ -1730,42 +2638,43 @@ private fun DateFieldTile(
     onClear: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val colors = LocalTradingColors.current
     Surface(
         onClick = onClick,
-        modifier = modifier.defaultMinSize(minHeight = 56.dp),
-        shape = RoundedCornerShape(10.dp),
-        color = colors.surfaceElevated
+        modifier = modifier.defaultMinSize(minHeight = 48.dp),
+        shape = RoundedCornerShape(12.dp),
+        color = FormFieldBg,
+        border = BorderStroke(1.dp, FormBorderSubtle)
     ) {
         Row(
-            modifier = Modifier.padding(start = 12.dp, end = if (onClear != null) 2.dp else 10.dp, top = 8.dp, bottom = 8.dp),
+            modifier = Modifier.padding(start = 12.dp, end = if (onClear != null) 4.dp else 12.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = label,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.textSecondary,
-                    maxLines = 2
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
+                    color = FormMutedText,
+                    maxLines = 1
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = value,
-                    style = MonoTypography.Tiny.copy(fontWeight = FontWeight.SemiBold),
-                    color = colors.textPrimary,
-                    maxLines = 2
+                    style = MonoTypography.Small.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+                    color = FormCrispWhite,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             if (onClear != null) {
                 IconButton(
                     onClick = onClear,
-                    modifier = Modifier.size(48.dp)
+                    modifier = Modifier.size(40.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
                         contentDescription = if (isIndonesian(LocalAppLanguage.current)) "Hapus tanggal" else "Clear date",
-                        tint = colors.textSecondary,
+                        tint = FormMutedText,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -1773,7 +2682,7 @@ private fun DateFieldTile(
                 Icon(
                     imageVector = Icons.Default.CalendarMonth,
                     contentDescription = null,
-                    tint = colors.gold,
+                    tint = FormMutedText,
                     modifier = Modifier.size(18.dp)
                 )
             }

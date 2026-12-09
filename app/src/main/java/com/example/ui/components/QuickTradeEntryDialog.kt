@@ -3,17 +3,16 @@ package com.example.ui.components
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,30 +29,25 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,14 +55,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -76,7 +70,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.R
 import com.example.data.AccountEntity
 import com.example.data.MarketType
 import com.example.data.PreferencesManager
@@ -93,12 +86,64 @@ import com.example.ui.LocalAppLanguage
 import com.example.ui.LocalPrivacyMode
 import com.example.ui.formatAccountDisplayName
 import com.example.ui.isIndonesian
-import com.example.ui.str
 import com.example.ui.theme.LocalTradingColors
 import com.example.ui.theme.MonoTypography
 import java.util.Locale
 
-private val DEFAULT_SCALP_PAIRS = listOf("BTC", "XMR", "HYPE", "ETH", "1000PEPE")
+private val FALLBACK_RECOMMENDED_PAIRS = listOf("BTCUSDT.P", "ETHUSDT.P", "SOLUSDT.P")
+
+private val StealthModalBg = Color(0xFF0B0B0E)
+private val StealthSectionBg = Color(0xFF111115)
+private val StealthInnerDarkBg = Color(0xFF09090B)
+private val StealthPillInactiveBg = Color(0xFF16161B)
+private val StealthBorderSubtle = Color.White.copy(alpha = 0.08f)
+private val StealthDividerColor = Color.White.copy(alpha = 0.06f)
+private val StealthCrispWhite = Color(0xFFF4F4F5)
+private val StealthDarkText = Color(0xFF09090B)
+private val StealthMutedLabel = Color(0xFFA1A1AA)
+
+internal fun normalizeFuturePairUsdtP(raw: String): String {
+    val cleaned = raw.trim().uppercase(Locale.US)
+        .replace("/", "")
+        .replace("-", "")
+        .replace(" ", "")
+    if (cleaned.isEmpty()) return ""
+    val withoutP = if (cleaned.endsWith(".P")) cleaned.removeSuffix(".P") else cleaned
+    val withUsdt = when {
+        withoutP.endsWith("USDT") && withoutP.length > 4 -> withoutP
+        withoutP.endsWith("USD") && withoutP.length > 3 -> withoutP.removeSuffix("USD") + "USDT"
+        else -> "${withoutP}USDT"
+    }
+    return "$withUsdt.P"
+}
+
+internal fun topRecommendedFuturePairs(trades: List<TradeEntity>): List<String> {
+    val counts = LinkedHashMap<String, Int>()
+    val latestTime = HashMap<String, Long>()
+    trades.asSequence()
+        .filter { it.marketType == MarketType.FUTURE.name }
+        .forEach { trade ->
+            val norm = normalizeFuturePairUsdtP(trade.pair)
+            if (norm.isNotEmpty()) {
+                counts[norm] = (counts[norm] ?: 0) + 1
+                val prev = latestTime[norm] ?: 0L
+                if (trade.openTimeMillis > prev) latestTime[norm] = trade.openTimeMillis
+            }
+        }
+    val ranked = counts.entries
+        .sortedWith(
+            compareByDescending<Map.Entry<String, Int>> { it.value }
+                .thenByDescending { latestTime[it.key] ?: 0L }
+        )
+        .map { it.key }
+        .take(3)
+    val result = ranked.toMutableList()
+    for (fallback in FALLBACK_RECOMMENDED_PAIRS) {
+        if (result.size >= 3) break
+        if (fallback !in result) result.add(fallback)
+    }
+    return result.take(3)
+}
 
 internal fun resolveScalpRuleCheckStatus(
     checkedCount: Int,
@@ -130,6 +175,7 @@ fun QuickTradeEntryDialog(
     scalpLeverage: Double,
     scalpChecklistItems: List<String> = PreferencesManager.DEFAULT_SCALP_CHECKLIST_ITEMS,
     guardrails: RiskGuardrailsState,
+    trades: List<TradeEntity> = emptyList(),
     onSave: (TradeEntity) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -150,12 +196,13 @@ fun QuickTradeEntryDialog(
     val formattedMainAccountName = remember(mainAccountName, lang) {
         formatAccountDisplayName(lang, mainAccountName)
     }
-    val headerSubtitle = remember(formattedMainAccountName) {
-        "Future · $formattedMainAccountName"
+
+    val recommendedPairs = remember(trades) {
+        topRecommendedFuturePairs(trades)
     }
 
     var selectedSide by remember { mutableStateOf(TradeSide.LONG) }
-    var pairText by remember { mutableStateOf("") }
+    var pairText by remember { mutableStateOf(recommendedPairs.firstOrNull() ?: "BTCUSDT.P") }
     var entryPriceText by remember { mutableStateOf("") }
     var stopLossText by remember { mutableStateOf("") }
     var takeProfitText by remember { mutableStateOf("") }
@@ -173,16 +220,6 @@ fun QuickTradeEntryDialog(
     val totalScalpRules = effectiveChecklist.size
     val checkedScalpCount = checkedRuleIndices.size
     val allScalpRulesChecked = totalScalpRules > 0 && checkedScalpCount == totalScalpRules
-    var showCheckDoneOverlay by remember(effectiveChecklist) { mutableStateOf(false) }
-
-    LaunchedEffect(allScalpRulesChecked) {
-        if (allScalpRulesChecked) {
-            showCheckDoneOverlay = true
-            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-        } else {
-            showCheckDoneOverlay = false
-        }
-    }
 
     val entryVal = remember(entryPriceText) {
         entryPriceText.trim().replace(",", ".").toDoubleOrNull() ?: 0.0
@@ -216,7 +253,7 @@ fun QuickTradeEntryDialog(
     }
 
     val pairBaseLabel = remember(pairText) {
-        val cleaned = pairText.trim().uppercase()
+        val cleaned = pairText.trim().uppercase(Locale.US).removeSuffix(".P")
         when {
             cleaned.isEmpty() -> "qty"
             cleaned.endsWith("/USDT") -> cleaned.removeSuffix("/USDT").ifBlank { "qty" }
@@ -232,7 +269,7 @@ fun QuickTradeEntryDialog(
     }
 
     fun submitScalpTrade() {
-        val cleanedPair = pairText.trim().uppercase()
+        val cleanedPair = pairText.trim().uppercase(Locale.US)
         val parsedEntry = entryPriceText.trim().replace(",", ".").toDoubleOrNull() ?: 0.0
         val parsedSl = stopLossText.trim().replace(",", ".").toDoubleOrNull() ?: 0.0
         val parsedTp = takeProfitText.trim().replace(",", ".").toDoubleOrNull() ?: 0.0
@@ -276,334 +313,288 @@ fun QuickTradeEntryDialog(
         onSave(newTrade)
     }
 
-    BackHandler(onBack = onDismiss)
+    BackHandler {
+        dismissKeyboard()
+        onDismiss()
+    }
     ClearFocusOnKeyboardDismiss()
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.background)
+            .background(Color.Black.copy(alpha = 0.72f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {
+                    dismissKeyboard()
+                    onDismiss()
+                }
+            )
             .statusBarsPadding()
             .navigationBarsPadding()
             .imePadding()
-            .clearFocusOnTapOutside()
-            .testTag("scalp_trade_screen")
+            .padding(horizontal = 16.dp, vertical = 18.dp)
+            .testTag("scalp_trade_screen"),
+        contentAlignment = Alignment.Center
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            // Top Header: ⚡ ScalpTrade · Future · Main Account + Close (✕)
-            Row(
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 460.dp)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = { dismissKeyboard() }
+                ),
+            shape = RoundedCornerShape(24.dp),
+            color = StealthModalBg,
+            border = BorderStroke(1.dp, StealthBorderSubtle)
+        ) {
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Box(
+                // Centered Top Modal Title: ⚡ ScalpTrade
+                Row(
                     modifier = Modifier
-                        .size(36.dp)
-                        .clip(RoundedCornerShape(11.dp))
-                        .background(colors.goldContainer),
-                    contentAlignment = Alignment.Center
+                        .fillMaxWidth()
+                        .padding(top = 2.dp, bottom = 2.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
                         imageVector = Icons.Default.Bolt,
                         contentDescription = null,
-                        tint = colors.gold,
+                        tint = StealthCrispWhite,
                         modifier = Modifier.size(19.dp)
                     )
-                }
-                Column(modifier = Modifier.weight(1f)) {
+                    Spacer(Modifier.width(5.dp))
                     Text(
                         text = "ScalpTrade",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = colors.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = headerSubtitle,
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
-                        color = colors.textSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = 18.5.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = StealthCrispWhite,
+                        maxLines = 1
                     )
                 }
-                IconButton(
-                    onClick = {
-                        dismissKeyboard()
-                        onDismiss()
-                    },
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .size(40.dp)
-                        .testTag("quick_trade_close_button")
+
+                // SECTION 1: Asset Pair * + Side Toggle + 3 Dynamic Recommended ...USDT.P Pills
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = StealthSectionBg,
+                    border = BorderStroke(1.dp, StealthDividerColor),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = str("close"),
-                        tint = colors.textSecondary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-
-            HorizontalDivider(thickness = 0.5.dp, color = colors.border.copy(alpha = 0.7f))
-
-            // Main Scrollable Form Content
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                // 1. Asset Pair + Compact LONG | SHORT + Quick Chips + Pre-Scalp Check Bento Card
-                TradingCard(contentPadding = PaddingValues(14.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.Bottom
-                    ) {
-                        BentoInputField(
-                            label = if (id) "Pair Aset *" else "Asset Pair *",
-                            value = pairText,
-                            onValueChange = { raw ->
-                                pairText = raw.uppercase()
-                                if (showPairError && raw.isNotBlank()) showPairError = false
-                            },
-                            placeholder = "BTC",
-                            isError = showPairError,
-                            errorText = null,
-                            keyboardOptions = KeyboardOptions(
-                                capitalization = KeyboardCapitalization.Characters,
-                                imeAction = ImeAction.Done
-                            ),
-                            keyboardActions = KeyboardActions(
-                                onDone = { dismissKeyboard() }
-                            ),
-                            modifier = Modifier.weight(1.05f),
-                            fieldModifier = Modifier.testTag("quick_trade_pair_input")
-                        )
-
-                        ScalpSideToggleGroup(
-                            selected = selectedSide,
-                            onSelect = { side ->
-                                if (selectedSide != side) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    selectedSide = side
-                                }
-                            },
-                            modifier = Modifier.weight(0.95f)
-                        )
-                    }
-
-                    if (showPairError) {
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = if (id) "Masukkan pair aset" else "Enter an asset pair",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                            color = colors.loss,
-                            maxLines = 1
-                        )
-                    }
-
-                    Spacer(Modifier.height(10.dp))
-
-                    // Quick Pair Chips (BTC, XMR, HYPE, ETH, 1000PEPE)
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        DEFAULT_SCALP_PAIRS.forEachIndexed { idx, pair ->
-                            val selected = pairText.equals(pair, ignoreCase = true)
-                            Surface(
-                                onClick = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    pairText = pair
-                                    showPairError = false
-                                    dismissKeyboard()
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.Bottom
+                        ) {
+                            StealthInputField(
+                                label = if (id) "Pair Aset *" else "Asset Pair *",
+                                value = pairText,
+                                onValueChange = { raw ->
+                                    pairText = raw.uppercase(Locale.US)
+                                    if (showPairError && raw.isNotBlank()) showPairError = false
                                 },
-                                shape = RoundedCornerShape(9.dp),
-                                color = if (selected) colors.gold else colors.surfaceElevated,
-                                border = if (selected) null else BorderStroke(0.6.dp, colors.border.copy(alpha = 0.6f)),
-                                modifier = Modifier
-                                    .defaultMinSize(minHeight = 32.dp)
-                                    .testTag("quick_trade_recent_pair_$idx")
-                            ) {
-                                Box(
-                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
-                                    contentAlignment = Alignment.Center
+                                placeholder = "BTCUSDT.P",
+                                isError = showPairError,
+                                keyboardOptions = KeyboardOptions(
+                                    capitalization = KeyboardCapitalization.Characters,
+                                    imeAction = ImeAction.Done
+                                ),
+                                keyboardActions = KeyboardActions(
+                                    onDone = { dismissKeyboard() }
+                                ),
+                                modifier = Modifier.weight(1.08f),
+                                fieldModifier = Modifier.testTag("quick_trade_pair_input")
+                            )
+
+                            Column(modifier = Modifier.weight(0.92f)) {
+                                Text(
+                                    text = if (id) "Sisi" else "Side",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium
+                                    ),
+                                    color = StealthMutedLabel,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(Modifier.height(5.dp))
+                                ScalpSideToggleGroup(
+                                    selected = selectedSide,
+                                    onSelect = { side ->
+                                        if (selectedSide != side) {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            selectedSide = side
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+
+                        if (showPairError) {
+                            Text(
+                                text = if (id) "Masukkan pair aset" else "Enter an asset pair",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                color = colors.loss,
+                                maxLines = 1
+                            )
+                        }
+
+                        // 3 Equal-Width Recommended ...USDT.P Pair Pills
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            recommendedPairs.forEachIndexed { idx, pair ->
+                                val selected = pairText.trim().equals(pair, ignoreCase = true)
+                                Surface(
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        pairText = pair
+                                        showPairError = false
+                                        dismissKeyboard()
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (selected) StealthCrispWhite else StealthPillInactiveBg,
+                                    border = if (selected) null else BorderStroke(0.8.dp, StealthBorderSubtle),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .defaultMinSize(minHeight = 33.dp)
+                                        .testTag("quick_trade_recent_pair_$idx")
                                 ) {
-                                    Text(
-                                        text = pair,
-                                        style = MonoTypography.Tiny.copy(
-                                            fontSize = 11.sp,
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                        ),
-                                        color = if (selected) colors.onAccent else colors.textSecondary,
-                                        maxLines = 1
-                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 6.dp, vertical = 7.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = pair,
+                                            style = MonoTypography.Tiny.copy(
+                                                fontSize = 10.sp,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                            ),
+                                            color = if (selected) StealthDarkText else StealthMutedLabel,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
+                }
 
-                    Spacer(Modifier.height(12.dp))
-                    HorizontalDivider(thickness = 0.5.dp, color = colors.border.copy(alpha = 0.65f))
-                    Spacer(Modifier.height(12.dp))
-
-                    // Compact Pre-Scalp Check Block
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                // SECTION 2: Pre-Scalp Check (Header + Vertical Checklist Rows separated by 1.dp dividers)
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = StealthSectionBg,
+                    border = BorderStroke(1.dp, StealthDividerColor),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
                     ) {
-                        Text(
-                            text = if (id) "Cek Pra-Scalp" else "Pre-Scalp Check",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.SemiBold
-                            ),
-                            color = colors.textSecondary
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (allScalpRulesChecked) colors.profitContainer else colors.surfaceElevated,
-                            modifier = Modifier.clickable(enabled = allScalpRulesChecked && !showCheckDoneOverlay) {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                showCheckDoneOverlay = true
-                            }
+                        val ruleLabel = when {
+                            allScalpRulesChecked -> "RULE: Checked"
+                            checkedScalpCount > 0 -> "RULE: Partial"
+                            else -> "RULE: Not Checked"
+                        }
+                        val ruleColor = when {
+                            allScalpRulesChecked -> colors.profit
+                            checkedScalpCount > 0 -> colors.warning
+                            else -> StealthMutedLabel
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = if (id) "Cek Pra-Scalp" else "Pre-Scalp Check",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    color = StealthCrispWhite
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(7.dp),
+                                    color = if (allScalpRulesChecked) colors.profitContainer else Color(0xFF18181D)
+                                ) {
+                                    Text(
+                                        text = "$checkedScalpCount/$totalScalpRules",
+                                        style = MonoTypography.Tiny.copy(
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        color = if (allScalpRulesChecked) colors.profit else StealthMutedLabel,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+
                             Text(
-                                text = if (allScalpRulesChecked) {
-                                    "$totalScalpRules/$totalScalpRules · ${if (id) "Siap" else "Ready"}"
-                                } else {
-                                    "$checkedScalpCount/$totalScalpRules"
-                                },
+                                text = ruleLabel,
                                 style = MonoTypography.Tiny.copy(
                                     fontSize = 10.5.sp,
                                     fontWeight = FontWeight.Bold
                                 ),
-                                color = if (allScalpRulesChecked) colors.profit else colors.textSecondary,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                color = ruleColor,
+                                maxLines = 1
                             )
                         }
-                    }
 
-                    Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(8.dp))
 
-                    val overlayVisible = allScalpRulesChecked && showCheckDoneOverlay
-                    val rulesAlpha by animateFloatAsState(
-                        targetValue = if (overlayVisible) 0.42f else 1f,
-                        animationSpec = tween(160),
-                        label = "pre_scalp_rules_alpha"
-                    )
-
-                    val maxRuleLen = remember(effectiveChecklist) {
-                        effectiveChecklist.maxOfOrNull { it.length } ?: 0
-                    }
-                    val columnCount = remember(effectiveChecklist, maxRuleLen) {
-                        when {
-                            maxRuleLen > 18 -> 1
-                            effectiveChecklist.size <= 3 && maxRuleLen <= 12 -> effectiveChecklist.size.coerceAtLeast(1)
-                            effectiveChecklist.size == 4 -> 2
-                            maxRuleLen > 12 -> 2
-                            else -> 3
-                        }
-                    }
-                    val indexedRows = remember(effectiveChecklist, columnCount) {
-                        effectiveChecklist.withIndex().toList().chunked(columnCount)
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("pre_scalp_check_container")
-                    ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .graphicsLayer { alpha = rulesAlpha },
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                .testTag("pre_scalp_check_container")
                         ) {
-                            indexedRows.forEach { rowItems ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    rowItems.forEach { indexedRule ->
-                                        val ruleIdx = indexedRule.index
-                                        val isChecked = ruleIdx in checkedRuleIndices
-                                        ScalpCheckRulePill(
-                                            label = indexedRule.value,
-                                            checked = isChecked,
-                                            enabled = !overlayVisible,
-                                            onToggle = {
-                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                checkedRuleIndices = if (isChecked) {
-                                                    checkedRuleIndices - ruleIdx
-                                                } else {
-                                                    checkedRuleIndices + ruleIdx
-                                                }
-                                            },
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .testTag("scalp_rule_item_$ruleIdx")
-                                        )
-                                    }
-                                    if (rowItems.size < columnCount && columnCount > 1) {
-                                        repeat(columnCount - rowItems.size) {
-                                            Spacer(Modifier.weight(1f))
+                            effectiveChecklist.forEachIndexed { ruleIdx, ruleText ->
+                                val isChecked = ruleIdx in checkedRuleIndices
+                                ScalpChecklistRow(
+                                    label = ruleText,
+                                    checked = isChecked,
+                                    onToggle = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        checkedRuleIndices = if (isChecked) {
+                                            checkedRuleIndices - ruleIdx
+                                        } else {
+                                            checkedRuleIndices + ruleIdx
                                         }
-                                    }
-                                }
-                            }
-                        }
-
-                        androidx.compose.animation.AnimatedVisibility(
-                            visible = overlayVisible,
-                            enter = fadeIn(tween(220)) + scaleIn(initialScale = 0.92f, animationSpec = tween(220)),
-                            exit = fadeOut(tween(160)),
-                            modifier = Modifier.matchParentSize()
-                        ) {
-                            Surface(
-                                onClick = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    showCheckDoneOverlay = false
-                                },
-                                shape = RoundedCornerShape(14.dp),
-                                color = Color.Black.copy(alpha = 0.72f),
-                                border = BorderStroke(0.8.dp, colors.profit.copy(alpha = 0.55f)),
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .testTag("scalp_check_done_overlay")
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .background(colors.profit.copy(alpha = 0.14f)),
-                                    horizontalArrangement = Arrangement.Center,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.CheckCircle,
-                                        contentDescription = if (id) "Selesai" else "Done",
-                                        tint = colors.profit,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(
-                                        text = if (id) "Selesai" else "Done",
-                                        style = MaterialTheme.typography.labelLarge.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 13.5.sp
-                                        ),
-                                        color = colors.textPrimary
+                                    },
+                                    modifier = Modifier.testTag("scalp_rule_item_$ruleIdx")
+                                )
+                                if (ruleIdx < effectiveChecklist.lastIndex) {
+                                    HorizontalDivider(
+                                        thickness = 1.dp,
+                                        color = StealthDividerColor
                                     )
                                 }
                             }
@@ -611,115 +602,7 @@ fun QuickTradeEntryDialog(
                     }
                 }
 
-                // 3. Entry, Stop Loss & Take Profit Inputs Card
-                TradingCard(contentPadding = PaddingValues(14.dp)) {
-                    BentoInputField(
-                        label = if (id) "Harga Entry *" else "Entry Price *",
-                        value = entryPriceText,
-                        onValueChange = { raw ->
-                            entryPriceText = raw
-                            if (showEntryError && (raw.trim().replace(",", ".").toDoubleOrNull() ?: 0.0) > 0.0) {
-                                showEntryError = false
-                            }
-                        },
-                        placeholder = "0.00",
-                        isError = showEntryError,
-                        errorText = if (id) "Masukkan harga entry yang valid" else "Enter a valid entry price",
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Decimal,
-                            imeAction = ImeAction.Done
-                        ),
-                        keyboardActions = KeyboardActions(
-                            onDone = { dismissKeyboard() }
-                        ),
-                        fieldModifier = Modifier.testTag("quick_trade_entry_input")
-                    )
-
-                    Spacer(Modifier.height(10.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        BentoInputField(
-                            label = "Stop Loss *",
-                            value = stopLossText,
-                            onValueChange = { raw ->
-                                stopLossText = raw
-                                if (showSlError && (raw.trim().replace(",", ".").toDoubleOrNull() ?: 0.0) > 0.0) {
-                                    showSlError = false
-                                }
-                            },
-                            placeholder = "0.00",
-                            isError = showSlError,
-                            errorText = if (id) "Masukkan harga SL" else "Enter SL price",
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Decimal,
-                                imeAction = ImeAction.Done
-                            ),
-                            keyboardActions = KeyboardActions(
-                                onDone = { dismissKeyboard() }
-                            ),
-                            modifier = Modifier.weight(1f),
-                            fieldModifier = Modifier.testTag("scalp_sl_input")
-                        )
-
-                        BentoInputField(
-                            label = "Take Profit",
-                            value = takeProfitText,
-                            onValueChange = { raw -> takeProfitText = raw },
-                            placeholder = if (id) "Opsional" else "Optional",
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Decimal,
-                                imeAction = ImeAction.Done
-                            ),
-                            keyboardActions = KeyboardActions(
-                                onDone = { dismissKeyboard() }
-                            ),
-                            modifier = Modifier.weight(1f),
-                            fieldModifier = Modifier.testTag("scalp_tp_input")
-                        )
-                    }
-
-                    // Inline Price Validation Warning
-                    AnimatedVisibility(
-                        visible = calcResult.validationWarning != null,
-                        enter = expandVertically(tween(180)) + fadeIn(tween(160)),
-                        exit = shrinkVertically(tween(150)) + fadeOut(tween(130))
-                    ) {
-                        calcResult.validationWarning?.let { warning ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 10.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(colors.lossContainer)
-                                    .padding(horizontal = 10.dp, vertical = 8.dp)
-                                    .testTag("scalp_validation_warning"),
-                                horizontalArrangement = Arrangement.spacedBy(7.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.WarningAmber,
-                                    contentDescription = if (id) "Peringatan validasi" else "Validation warning",
-                                    tint = colors.loss,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Text(
-                                    text = warning,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    ),
-                                    color = colors.loss
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // 4. Live 3-Column Auto Risk Sizing Bento Strip
+                // SECTION 3: 3-Column Price Inputs + Pure Dark Readout Box
                 val displayCurrency = Formatters.displayCurrency
                 val idrRate = Formatters.idrRate
                 val riskPctLabel = remember(scalpRiskPercent) {
@@ -727,31 +610,6 @@ fun QuickTradeEntryDialog(
                 }
                 val levIntLabel = remember(scalpLeverage) {
                     "${scalpLeverage.toInt()}x"
-                }
-                val accountBalanceHeaderText = remember(
-                    formattedMainAccountName,
-                    mainAccountBalance,
-                    isPrivacyMode,
-                    displayCurrency,
-                    idrRate
-                ) {
-                    "$formattedMainAccountName · ${Formatters.formatUsd(mainAccountBalance, masked = isPrivacyMode)}"
-                }
-                val marginSubLabel = remember(
-                    calcResult.estimatedMarginDollar,
-                    mainAccountBalance,
-                    riskPctLabel,
-                    levIntLabel,
-                    isPrivacyMode,
-                    id,
-                    displayCurrency,
-                    idrRate
-                ) {
-                    if (calcResult.estimatedMarginDollar > 0.0) {
-                        "$riskPctLabel% · $levIntLabel · Margin ${Formatters.formatCompactUsd(calcResult.estimatedMarginDollar, masked = isPrivacyMode)}"
-                    } else {
-                        "$riskPctLabel% · $levIntLabel · ${if (id) "Saldo" else "Bal"} ${Formatters.formatCompactUsd(mainAccountBalance, masked = isPrivacyMode)}"
-                    }
                 }
                 val positionSizePrimary = remember(
                     calcResult.positionSizeUsdt,
@@ -799,7 +657,7 @@ fun QuickTradeEntryDialog(
                     if (calcResult.projectedTpProfitDollar > 0.0 && calcResult.validationWarning == null) {
                         Formatters.formatUsd(calcResult.projectedTpProfitDollar, showSign = true, masked = isPrivacyMode)
                     } else {
-                        if (id) "Tambah TP untuk R:R" else "Add TP for R:R"
+                        if (id) "Tambah TP" else "Optional TP"
                     }
                 }
                 val riskDollarPrimary = remember(
@@ -810,73 +668,177 @@ fun QuickTradeEntryDialog(
                 ) {
                     Formatters.formatUsd(calcResult.riskAmountDollar, masked = isPrivacyMode)
                 }
-
-                TradingCard(
-                    contentPadding = PaddingValues(14.dp),
-                    modifier = Modifier.testTag("scalp_live_calc_strip")
+                val riskSubLabel = remember(
+                    formattedMainAccountName,
+                    riskPctLabel,
+                    levIntLabel
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                    "$formattedMainAccountName · $riskPctLabel% · $levIntLabel"
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = StealthSectionBg,
+                    border = BorderStroke(1.dp, StealthDividerColor),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text(
-                            text = if (id) "KALKULASI RISIKO LANGSUNG" else "LIVE RISK SIZING",
-                            style = MonoTypography.Tiny.copy(
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.7.sp
-                            ),
-                            color = colors.textMuted
-                        )
-                        Text(
-                            text = accountBalanceHeaderText,
-                            style = MonoTypography.Tiny.copy(fontSize = 10.5.sp),
-                            color = colors.textSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            StealthInputField(
+                                label = if (id) "Entry *" else "Entry Price *",
+                                value = entryPriceText,
+                                onValueChange = { raw ->
+                                    entryPriceText = raw
+                                    if (showEntryError && (raw.trim().replace(",", ".").toDoubleOrNull() ?: 0.0) > 0.0) {
+                                        showEntryError = false
+                                    }
+                                },
+                                placeholder = "0.00",
+                                isError = showEntryError,
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Decimal,
+                                    imeAction = ImeAction.Done
+                                ),
+                                keyboardActions = KeyboardActions(
+                                    onDone = { dismissKeyboard() }
+                                ),
+                                modifier = Modifier.weight(1f),
+                                fieldModifier = Modifier.testTag("quick_trade_entry_input")
+                            )
 
-                    Spacer(Modifier.height(10.dp))
+                            StealthInputField(
+                                label = "Stop Loss *",
+                                value = stopLossText,
+                                onValueChange = { raw ->
+                                    stopLossText = raw
+                                    if (showSlError && (raw.trim().replace(",", ".").toDoubleOrNull() ?: 0.0) > 0.0) {
+                                        showSlError = false
+                                    }
+                                },
+                                placeholder = "0.00",
+                                isError = showSlError,
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Decimal,
+                                    imeAction = ImeAction.Done
+                                ),
+                                keyboardActions = KeyboardActions(
+                                    onDone = { dismissKeyboard() }
+                                ),
+                                modifier = Modifier.weight(1f),
+                                fieldModifier = Modifier.testTag("scalp_sl_input")
+                            )
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        ScalpCalcMetricCell(
-                            label = if (id) "Ukuran Posisi" else "Position Size",
-                            primary = positionSizePrimary,
-                            secondary = positionSizeSecondary,
-                            modifier = Modifier.weight(1f)
-                        )
+                            StealthInputField(
+                                label = "Take Profit",
+                                value = takeProfitText,
+                                onValueChange = { raw -> takeProfitText = raw },
+                                placeholder = if (id) "Opsional" else "Optional",
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Decimal,
+                                    imeAction = ImeAction.Done
+                                ),
+                                keyboardActions = KeyboardActions(
+                                    onDone = { dismissKeyboard() }
+                                ),
+                                modifier = Modifier.weight(1f),
+                                fieldModifier = Modifier.testTag("scalp_tp_input")
+                            )
+                        }
 
-                        ScalpCalcMetricCell(
-                            label = "Est. R:R",
-                            primary = rrPrimary,
-                            secondary = rrSecondary,
-                            primaryColor = if (calcResult.riskRewardRatio >= 1.5 && calcResult.validationWarning == null) {
-                                colors.profit
-                            } else {
-                                colors.textPrimary
-                            },
-                            secondaryColor = if (calcResult.projectedTpProfitDollar > 0.0 && calcResult.validationWarning == null) {
-                                colors.profit
-                            } else {
-                                colors.textMuted
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
+                        // Inline Price Validation Warning
+                        AnimatedVisibility(
+                            visible = calcResult.validationWarning != null,
+                            enter = expandVertically(tween(180)) + fadeIn(tween(160)),
+                            exit = shrinkVertically(tween(150)) + fadeOut(tween(130))
+                        ) {
+                            calcResult.validationWarning?.let { warning ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(colors.lossContainer)
+                                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                                        .testTag("scalp_validation_warning"),
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.WarningAmber,
+                                        contentDescription = if (id) "Peringatan validasi" else "Validation warning",
+                                        tint = colors.loss,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Text(
+                                        text = warning,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        ),
+                                        color = colors.loss
+                                    )
+                                }
+                            }
+                        }
 
-                        ScalpCalcMetricCell(
-                            label = if (id) "Risiko ($)" else "Risk ($)",
-                            primary = riskDollarPrimary,
-                            secondary = marginSubLabel,
-                            primaryColor = colors.loss,
-                            secondaryColor = colors.textSecondary,
-                            modifier = Modifier.weight(1f)
-                        )
+                        // Pure Dark Readout Box (#09090B)
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = StealthInnerDarkBg,
+                            border = BorderStroke(1.dp, StealthDividerColor),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("scalp_live_calc_strip")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 11.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                ScalpCalcMetricCell(
+                                    label = if (id) "Ukuran Posisi" else "Position Size",
+                                    primary = positionSizePrimary,
+                                    secondary = positionSizeSecondary,
+                                    modifier = Modifier.weight(1f)
+                                )
+
+                                ScalpCalcMetricCell(
+                                    label = "Est. R:R",
+                                    primary = rrPrimary,
+                                    secondary = rrSecondary,
+                                    primaryColor = if (calcResult.riskRewardRatio >= 1.5 && calcResult.validationWarning == null) {
+                                        colors.profit
+                                    } else {
+                                        StealthCrispWhite
+                                    },
+                                    secondaryColor = if (calcResult.projectedTpProfitDollar > 0.0 && calcResult.validationWarning == null) {
+                                        colors.profit
+                                    } else {
+                                        StealthMutedLabel
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+
+                                ScalpCalcMetricCell(
+                                    label = if (id) "Risiko $" else "Risk $",
+                                    primary = riskDollarPrimary,
+                                    secondary = riskSubLabel,
+                                    primaryColor = colors.loss,
+                                    secondaryColor = StealthMutedLabel,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -916,67 +878,119 @@ fun QuickTradeEntryDialog(
                         }
                     }
                 }
-            }
 
-            // 5. Sticky Bottom Action Bar (never clipped above navigationBarsPadding)
-            HorizontalDivider(thickness = 0.5.dp, color = colors.border.copy(alpha = 0.7f))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(colors.background)
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedButton(
-                    onClick = {
-                        dismissKeyboard()
-                        onDismiss()
-                    },
-                    modifier = Modifier
-                        .weight(0.85f)
-                        .height(44.dp)
-                        .testTag("quick_trade_cancel_button"),
-                    shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                    border = BorderStroke(1.dp, colors.border.copy(alpha = 0.7f))
-                ) {
-                    Text(
-                        text = str("cancel"),
-                        color = colors.textPrimary,
-                        style = MaterialTheme.typography.labelLarge,
-                        maxLines = 1
-                    )
-                }
-
+                // Full-width crisp white CTA button at the bottom inside the modal
                 Button(
                     onClick = { submitScalpTrade() },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.gold,
-                        contentColor = colors.onAccent
+                        containerColor = StealthCrispWhite,
+                        contentColor = StealthDarkText
                     ),
-                    shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
                     modifier = Modifier
-                        .weight(1.35f)
-                        .height(44.dp)
-                        .pressScale(0.97f)
+                        .fillMaxWidth()
+                        .height(46.dp)
+                        .pressScale(0.98f)
                         .testTag("quick_trade_save_button")
                 ) {
                     Icon(
                         imageVector = Icons.Default.Bolt,
                         contentDescription = null,
-                        modifier = Modifier.size(16.dp)
+                        tint = StealthDarkText,
+                        modifier = Modifier.size(17.dp)
                     )
-                    Spacer(Modifier.width(4.dp))
+                    Spacer(Modifier.width(5.dp))
                     Text(
-                        text = if (id) "Catat Scalp" else "Log Scalp",
-                        fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.labelLarge,
+                        text = if (id) "Catat Scalp Trade" else "Log Scalp Trade",
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = StealthDarkText,
                         maxLines = 1
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun StealthInputField(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    fieldModifier: Modifier = Modifier,
+    placeholder: String = "",
+    isError: Boolean = false,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default
+) {
+    val colors = LocalTradingColors.current
+    var isFocused by remember { mutableStateOf(false) }
+    val resolvedBorder = when {
+        isError -> BorderStroke(1.dp, colors.loss)
+        isFocused -> BorderStroke(1.dp, Color.White.copy(alpha = 0.35f))
+        else -> BorderStroke(1.dp, StealthDividerColor)
+    }
+    val textStyle = MonoTypography.Small.copy(
+        fontSize = 12.5.sp,
+        fontWeight = FontWeight.Medium,
+        color = StealthCrispWhite
+    )
+
+    Column(modifier = modifier) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium
+            ),
+            color = if (isError) colors.loss else StealthMutedLabel,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(Modifier.height(5.dp))
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = StealthInnerDarkBg,
+            border = resolvedBorder,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(42.dp)
+        ) {
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                textStyle = textStyle,
+                cursorBrush = SolidColor(StealthCrispWhite),
+                keyboardOptions = keyboardOptions,
+                keyboardActions = keyboardActions,
+                modifier = fieldModifier
+                    .fillMaxSize()
+                    .onFocusChanged { isFocused = it.isFocused },
+                decorationBox = { innerTextField ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 10.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        if (value.isEmpty() && placeholder.isNotEmpty()) {
+                            Text(
+                                text = placeholder,
+                                style = textStyle.copy(color = Color(0xFF52525B)),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        innerTextField()
+                    }
+                }
+            )
         }
     }
 }
@@ -989,10 +1003,10 @@ private fun ScalpSideToggleGroup(
 ) {
     val colors = LocalTradingColors.current
     Surface(
-        modifier = modifier.height(44.dp),
+        modifier = modifier.height(42.dp),
         shape = RoundedCornerShape(12.dp),
-        color = colors.surfaceElevated,
-        border = BorderStroke(0.6.dp, colors.border.copy(alpha = 0.65f))
+        color = StealthInnerDarkBg,
+        border = BorderStroke(1.dp, StealthDividerColor)
     ) {
         Row(
             modifier = Modifier
@@ -1008,12 +1022,12 @@ private fun ScalpSideToggleGroup(
                 val bg by animateColorAsState(
                     targetValue = if (isSelected) activeBg else Color.Transparent,
                     animationSpec = tween(160),
-                    label = "scalp_side_bg"
+                    label = "scalp_side_bg_${side.name}"
                 )
                 val fg by animateColorAsState(
-                    targetValue = if (isSelected) activeFg else colors.textSecondary,
+                    targetValue = if (isSelected) activeFg else StealthMutedLabel,
                     animationSpec = tween(160),
-                    label = "scalp_side_fg"
+                    label = "scalp_side_fg_${side.name}"
                 )
                 Surface(
                     onClick = { onSelect(side) },
@@ -1029,7 +1043,7 @@ private fun ScalpSideToggleGroup(
                         Text(
                             text = side.label,
                             style = MonoTypography.Small.copy(
-                                fontSize = 12.sp,
+                                fontSize = 11.5.sp,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                             ),
                             color = fg,
@@ -1043,79 +1057,57 @@ private fun ScalpSideToggleGroup(
 }
 
 @Composable
-private fun ScalpCheckRulePill(
+private fun ScalpChecklistRow(
     label: String,
     checked: Boolean,
-    enabled: Boolean,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalTradingColors.current
-    val bg by animateColorAsState(
-        targetValue = if (checked) colors.profitContainer else colors.surfaceElevated,
-        animationSpec = tween(160),
-        label = "scalp_rule_bg"
-    )
-    val borderColor by animateColorAsState(
-        targetValue = if (checked) colors.profit.copy(alpha = 0.45f) else colors.border.copy(alpha = 0.7f),
-        animationSpec = tween(160),
-        label = "scalp_rule_border"
-    )
     val textColor by animateColorAsState(
-        targetValue = if (checked) colors.profit else colors.textPrimary,
-        animationSpec = tween(160),
-        label = "scalp_rule_text"
+        targetValue = if (checked) StealthCrispWhite else Color(0xFFD4D4D8),
+        animationSpec = tween(140),
+        label = "scalp_check_row_text"
     )
-
-    Surface(
-        onClick = onToggle,
-        enabled = enabled,
-        shape = RoundedCornerShape(12.dp),
-        color = bg,
-        border = BorderStroke(0.8.dp, borderColor),
-        modifier = modifier.height(48.dp)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 40.dp)
+            .clickable(onClick = onToggle)
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Row(
+        Box(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(16.dp)
-                    .clip(CircleShape)
-                    .background(if (checked) colors.profit else Color.Transparent)
-                    .then(
-                        if (!checked) {
-                            Modifier.background(colors.border.copy(alpha = 0.35f), CircleShape)
-                        } else {
-                            Modifier
-                        }
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                if (checked) {
-                    Icon(
-                        imageVector = Icons.Default.Check,
-                        contentDescription = null,
-                        tint = Color(0xFF09090B),
-                        modifier = Modifier.size(11.dp)
-                    )
-                }
-            }
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontSize = 11.5.sp,
-                    fontWeight = if (checked) FontWeight.Bold else FontWeight.Medium
+                .size(18.dp)
+                .clip(RoundedCornerShape(5.dp))
+                .background(if (checked) colors.profit else StealthInnerDarkBg)
+                .border(
+                    width = 1.dp,
+                    color = if (checked) colors.profit else Color.White.copy(alpha = 0.18f),
+                    shape = RoundedCornerShape(5.dp)
                 ),
-                color = textColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            contentAlignment = Alignment.Center
+        ) {
+            if (checked) {
+                Icon(
+                    imageVector = Icons.Default.Check,
+                    contentDescription = null,
+                    tint = StealthDarkText,
+                    modifier = Modifier.size(12.dp)
+                )
+            }
         }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontSize = 12.5.sp,
+                fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Normal
+            ),
+            color = textColor,
+            modifier = Modifier.weight(1f)
+        )
     }
 }
 
@@ -1128,45 +1120,36 @@ private fun ScalpCalcMetricCell(
     primaryColor: Color? = null,
     secondaryColor: Color? = null
 ) {
-    val colors = LocalTradingColors.current
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = colors.surfaceElevated,
-        modifier = modifier
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 9.dp, vertical = 9.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp)
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                color = colors.textMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = primary,
-                style = MonoTypography.Small.copy(
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.Bold
-                ),
-                color = primaryColor ?: colors.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = secondary,
-                style = MonoTypography.Tiny.copy(
-                    fontSize = 9.5.sp,
-                    lineHeight = 13.sp
-                ),
-                color = secondaryColor ?: colors.textSecondary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+            color = StealthMutedLabel,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = primary,
+            style = MonoTypography.Small.copy(
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Bold
+            ),
+            color = primaryColor ?: StealthCrispWhite,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = secondary,
+            style = MonoTypography.Tiny.copy(
+                fontSize = 9.5.sp,
+                lineHeight = 13.sp
+            ),
+            color = secondaryColor ?: StealthMutedLabel,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }

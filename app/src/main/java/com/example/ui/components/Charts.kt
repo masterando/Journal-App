@@ -852,7 +852,7 @@ fun GainLossGroupedBarChartCard(
             }
         }
 
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(6.dp))
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -969,7 +969,7 @@ fun GainLossGroupedBarChartCard(
             }
         }
 
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(16.dp))
 
         val isEmptyState = when (chartMode) {
             GainLossChartMode.MONTHLY -> data.isEmpty()
@@ -1443,42 +1443,85 @@ private fun GainLossChartModeToggle(
 ) {
     val colors = LocalTradingColors.current
     Surface(
-        modifier = modifier.testTag("gain_loss_chart_mode_toggle"),
-        shape = RoundedCornerShape(10.dp),
+        modifier = modifier
+            .wrapContentWidth()
+            .height(30.dp)
+            .testTag("gain_loss_chart_mode_toggle"),
+        shape = RoundedCornerShape(9.dp),
         color = colors.pillSurface,
         border = BorderStroke(0.8.dp, colors.border)
     ) {
         Row(
-            modifier = Modifier.padding(2.5.dp),
+            modifier = Modifier
+                .wrapContentWidth()
+                .padding(2.dp),
             horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            BalanceChartModeSegment(
+            GainLossChartModeSegment(
                 label = str("monthly_tab"),
                 selected = selectedMode == GainLossChartMode.MONTHLY,
                 activeBg = colors.gold,
                 activeContent = colors.onAccent,
                 onClick = { onSelect(GainLossChartMode.MONTHLY) },
-                horizontalPadding = 10.dp,
                 modifier = Modifier.testTag("gain_loss_chart_mode_monthly")
             )
-            BalanceChartModeSegment(
+            GainLossChartModeSegment(
                 label = str("r_dist_tab"),
                 selected = selectedMode == GainLossChartMode.R_DIST,
                 activeBg = colors.gold,
                 activeContent = colors.onAccent,
                 onClick = { onSelect(GainLossChartMode.R_DIST) },
-                horizontalPadding = 10.dp,
                 modifier = Modifier.testTag("gain_loss_chart_mode_r_dist")
             )
-            BalanceChartModeSegment(
+            GainLossChartModeSegment(
                 label = str("mode_mfe"),
                 selected = selectedMode == GainLossChartMode.MFE,
                 activeBg = colors.gold,
                 activeContent = colors.onAccent,
                 onClick = { onSelect(GainLossChartMode.MFE) },
-                horizontalPadding = 10.dp,
                 modifier = Modifier.testTag("gain_loss_chart_mode_mfe")
+            )
+        }
+    }
+}
+
+@Composable
+private fun GainLossChartModeSegment(
+    label: String,
+    selected: Boolean,
+    activeBg: Color,
+    activeContent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalTradingColors.current
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) activeBg else Color.Transparent,
+        label = "gain_loss_mode_bg_$label"
+    )
+    val textColor by animateColorAsState(
+        targetValue = if (selected) activeContent else colors.textSecondary,
+        label = "gain_loss_mode_fg_$label"
+    )
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(7.dp),
+        color = bgColor,
+        modifier = modifier.height(26.dp)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.padding(horizontal = 10.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold
+                ),
+                color = textColor,
+                maxLines = 1
             )
         }
     }

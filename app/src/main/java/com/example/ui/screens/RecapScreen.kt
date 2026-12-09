@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -12,6 +13,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,10 +29,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -65,6 +70,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -107,7 +113,6 @@ import com.example.ui.components.ExecutionGradePnlChartCard
 import com.example.ui.components.GainLossGroupedBarChartCard
 import com.example.ui.components.MonthlyPnlCalendarHeatmapCard
 import com.example.ui.components.PairBreakdownDonutChartCard
-import com.example.ui.components.SegmentedTabBar
 import com.example.ui.components.SessionPerformanceChartCard
 import com.example.ui.components.StrategyBreakdownChartCard
 import com.example.ui.components.TagBreakdownChartCard
@@ -281,7 +286,7 @@ fun RecapScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topPadding, bottom = bottomPadding),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. SINGLE COMPACT CONTROL ROW + ACTIVE SUMMARY STRIP + EXPANDABLE FILTER PANEL
+        // 1. SLIM COMPACT SUB-TAB BAR + FILTER ICON + SINGLE-ROW EXPANDABLE FILTER PILLS
         item(key = "recap_filters", contentType = "recap_filters") {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
@@ -289,12 +294,14 @@ fun RecapScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    SegmentedTabBar(
+                    CompactRecapTabBar(
                         options = sectionTabs,
                         selectedIndex = selectedSectionTab,
                         onSelect = { selectedSectionTab = it },
                         tagPrefix = "recap_tab",
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .wrapContentWidth()
                     )
 
                     // Filter Toggle Icon Button with Active Count Badge Dot
@@ -309,7 +316,7 @@ fun RecapScreen(
                                 if (filterHighlighted) colors.textPrimary else colors.border
                             ),
                             modifier = Modifier
-                                .size(40.dp)
+                                .size(36.dp)
                                 .testTag("recap_toggle_filters_button")
                         ) {
                             Box(contentAlignment = Alignment.Center) {
@@ -317,7 +324,7 @@ fun RecapScreen(
                                     imageVector = Icons.Default.Tune,
                                     contentDescription = "Toggle filters",
                                     tint = if (filterHighlighted) colors.textPrimary else colors.textSecondary,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(17.dp)
                                 )
                             }
                         }
@@ -380,102 +387,44 @@ fun RecapScreen(
                     }
                 }
 
-                // Expandable Filter Panel inside a clean Bento Card
+                // Single-Row Slim Filters directly below the tab bar (no outer card or header)
                 AnimatedVisibility(
                     visible = showFiltersExpanded,
                     enter = expandVertically() + fadeIn(),
                     exit = shrinkVertically() + fadeOut()
                 ) {
-                    Surface(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 10.dp),
-                        shape = RoundedCornerShape(18.dp),
-                        color = colors.surface,
-                        border = BorderStroke(0.8.dp, colors.border)
+                            .padding(top = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Column(
+                        val density = LocalDensity.current
+                        var accountAnchorWidthPx by remember { mutableIntStateOf(0) }
+                        var marketAnchorWidthPx by remember { mutableIntStateOf(0) }
+                        var dateAnchorWidthPx by remember { mutableIntStateOf(0) }
+                        var tagsAnchorWidthPx by remember { mutableIntStateOf(0) }
+
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            // Panel Header + Reset All Action
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = str("filters"),
-                                    style = MonoTypography.Tiny.copy(fontWeight = FontWeight.Bold),
-                                    color = colors.textMuted
-                                )
-                                if (hasActiveFilters) {
-                                    Text(
-                                        text = str("reset_all"),
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                        color = colors.textPrimary,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .clickable { resetAllFilters() }
-                                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                                            .testTag("recap_reset_all_filters_button")
-                                    )
-                                }
-                            }
-
-                            val density = LocalDensity.current
-                            var accountAnchorWidthPx by remember { mutableIntStateOf(0) }
-                            var marketAnchorWidthPx by remember { mutableIntStateOf(0) }
-                            var dateAnchorWidthPx by remember { mutableIntStateOf(0) }
-                            var tagsAnchorWidthPx by remember { mutableIntStateOf(0) }
-
-                            // Account Dropdown
-                            Box(modifier = Modifier.fillMaxWidth()) {
-                                val accountFiltered = filter.accountId != null
-                                Surface(
+                            // Pill 1 — Account Dropdown
+                            val accountFiltered = filter.accountId != null
+                            Box {
+                                CompactFilterDropdownPill(
+                                    label = selectedAccountName,
+                                    highlighted = accountFiltered,
                                     onClick = { accountMenuExpanded = true },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(40.dp)
-                                        .onGloballyPositioned { accountAnchorWidthPx = it.size.width },
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = colors.surfaceElevated,
-                                    border = BorderStroke(
-                                        1.dp,
-                                        if (accountFiltered) colors.gold.copy(alpha = 0.55f) else colors.border
-                                    )
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .padding(horizontal = 12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(
-                                            text = selectedAccountName,
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = if (accountFiltered) colors.gold else colors.textPrimary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f, fill = false)
-                                        )
-                                        Spacer(Modifier.width(4.dp))
-                                        Icon(
-                                            imageVector = Icons.Default.ArrowDropDown,
-                                            contentDescription = null,
-                                            tint = if (accountFiltered) colors.gold else colors.textSecondary,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                }
+                                    modifier = Modifier.onGloballyPositioned { accountAnchorWidthPx = it.size.width }
+                                )
                                 CompactDropdownMenu(
                                     expanded = accountMenuExpanded,
                                     onDismissRequest = { accountMenuExpanded = false },
-                                    anchorWidthDp = with(density) { accountAnchorWidthPx.toDp() },
-                                    matchExactWidth = true
+                                    anchorWidthDp = with(density) { accountAnchorWidthPx.toDp() }
                                 ) {
                                     CompactDropdownItem(
                                         label = str("all_accounts"),
@@ -498,158 +447,175 @@ fun RecapScreen(
                                 }
                             }
 
-                            // 3 Equal-Width Compact Dropdown Pills (Market | Date Range | Tags)
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                // Pill 1 — Market Dropdown
-                                val marketActive = filter.marketFilter != MarketFilter.ALL
-                                Box(modifier = Modifier.weight(1f)) {
-                                    CompactFilterDropdownPill(
-                                        label = marketFilterLabel(lang, filter.marketFilter),
-                                        highlighted = marketActive,
-                                        onClick = { marketMenuExpanded = true },
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .onGloballyPositioned { marketAnchorWidthPx = it.size.width }
-                                    )
-                                    CompactDropdownMenu(
-                                        expanded = marketMenuExpanded,
-                                        onDismissRequest = { marketMenuExpanded = false },
-                                        anchorWidthDp = with(density) { marketAnchorWidthPx.toDp() }
-                                    ) {
-                                        MarketFilter.entries.forEach { mf ->
-                                            CompactDropdownItem(
-                                                label = marketFilterLabel(lang, mf),
-                                                selected = filter.marketFilter == mf,
-                                                onClick = {
-                                                    onUpdateFilter { it.copy(marketFilter = mf) }
-                                                    marketMenuExpanded = false
-                                                }
-                                            )
-                                        }
-                                    }
-                                }
-
-                                // Pill 2 — Date Range Dropdown
-                                val dateActive = filter.datePreset != DateRangePreset.ALL_TIME
-                                Box(modifier = Modifier.weight(1f)) {
-                                    CompactFilterDropdownPill(
-                                        label = datePresetLabel(lang, filter.datePreset),
-                                        highlighted = dateActive,
-                                        onClick = { dateMenuExpanded = true },
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .onGloballyPositioned { dateAnchorWidthPx = it.size.width }
-                                    )
-                                    CompactDropdownMenu(
-                                        expanded = dateMenuExpanded,
-                                        onDismissRequest = { dateMenuExpanded = false },
-                                        anchorWidthDp = with(density) { dateAnchorWidthPx.toDp() }
-                                    ) {
-                                        DateRangePreset.entries.forEach { preset ->
-                                            CompactDropdownItem(
-                                                label = datePresetLabel(lang, preset),
-                                                selected = filter.datePreset == preset,
-                                                onClick = {
-                                                    onUpdateFilter {
-                                                        if (preset == DateRangePreset.CUSTOM && it.customStartMillis == null) {
-                                                            val cal = Calendar.getInstance().apply { add(Calendar.MONTH, -3) }
-                                                            it.copy(
-                                                                datePreset = preset,
-                                                                customStartMillis = cal.timeInMillis,
-                                                                customEndMillis = System.currentTimeMillis()
-                                                            )
-                                                        } else {
-                                                            it.copy(datePreset = preset)
-                                                        }
-                                                    }
-                                                    dateMenuExpanded = false
-                                                }
-                                            )
-                                        }
-                                    }
-                                }
-
-                                // Pill 3 — Custom Tags Multi-Select Dropdown
-                                val tagsActive = filter.selectedTags.isNotEmpty()
-                                val tagsLabel = when (filter.selectedTags.size) {
-                                    0 -> str("tags")
-                                    1 -> "#${filter.selectedTags.first()}"
-                                    else -> "${str("tags")} (${filter.selectedTags.size})"
-                                }
-                                Box(modifier = Modifier.weight(1f)) {
-                                    CompactFilterDropdownPill(
-                                        label = tagsLabel,
-                                        highlighted = tagsActive,
-                                        leadingIcon = Icons.Default.LocalOffer,
-                                        onClick = { tagsMenuExpanded = true },
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .onGloballyPositioned { tagsAnchorWidthPx = it.size.width }
-                                    )
-                                    CompactDropdownMenu(
-                                        expanded = tagsMenuExpanded,
-                                        onDismissRequest = { tagsMenuExpanded = false },
-                                        anchorWidthDp = with(density) { tagsAnchorWidthPx.toDp() }
-                                    ) {
+                            // Pill 2 — Market Dropdown
+                            val marketActive = filter.marketFilter != MarketFilter.ALL
+                            Box {
+                                CompactFilterDropdownPill(
+                                    label = marketFilterLabel(lang, filter.marketFilter),
+                                    highlighted = marketActive,
+                                    onClick = { marketMenuExpanded = true },
+                                    modifier = Modifier.onGloballyPositioned { marketAnchorWidthPx = it.size.width }
+                                )
+                                CompactDropdownMenu(
+                                    expanded = marketMenuExpanded,
+                                    onDismissRequest = { marketMenuExpanded = false },
+                                    anchorWidthDp = with(density) { marketAnchorWidthPx.toDp() }
+                                ) {
+                                    MarketFilter.entries.forEach { mf ->
                                         CompactDropdownItem(
-                                            label = str("all_tags"),
-                                            selected = !tagsActive,
+                                            label = marketFilterLabel(lang, mf),
+                                            selected = filter.marketFilter == mf,
                                             onClick = {
-                                                onUpdateFilter { it.copy(selectedTags = emptySet()) }
-                                                tagsMenuExpanded = false
-                                            },
-                                            modifier = Modifier.testTag("recap_tag_filter_all")
-                                        )
-                                        HorizontalDivider(color = colors.border, thickness = 0.6.dp)
-                                        if (mergedTagOptions.isEmpty()) {
-                                            CompactDropdownItem(
-                                                label = str("no_tags_yet"),
-                                                selected = false,
-                                                enabled = false,
-                                                onClick = {}
-                                            )
-                                        } else {
-                                            mergedTagOptions.forEachIndexed { idx, tag ->
-                                                val isSelected = filter.selectedTags.any { it.equals(tag, ignoreCase = true) }
-                                                CompactDropdownItem(
-                                                    label = "#$tag",
-                                                    selected = isSelected,
-                                                    onClick = { toggleTagFilter(tag) },
-                                                    modifier = Modifier.testTag("recap_tag_filter_$idx")
-                                                )
+                                                onUpdateFilter { it.copy(marketFilter = mf) }
+                                                marketMenuExpanded = false
                                             }
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Pill 3 — Time (Date Range) Dropdown
+                            val dateActive = filter.datePreset != DateRangePreset.ALL_TIME
+                            Box {
+                                CompactFilterDropdownPill(
+                                    label = datePresetLabel(lang, filter.datePreset),
+                                    highlighted = dateActive,
+                                    onClick = { dateMenuExpanded = true },
+                                    modifier = Modifier.onGloballyPositioned { dateAnchorWidthPx = it.size.width }
+                                )
+                                CompactDropdownMenu(
+                                    expanded = dateMenuExpanded,
+                                    onDismissRequest = { dateMenuExpanded = false },
+                                    anchorWidthDp = with(density) { dateAnchorWidthPx.toDp() }
+                                ) {
+                                    DateRangePreset.entries.forEach { preset ->
+                                        CompactDropdownItem(
+                                            label = datePresetLabel(lang, preset),
+                                            selected = filter.datePreset == preset,
+                                            onClick = {
+                                                onUpdateFilter {
+                                                    if (preset == DateRangePreset.CUSTOM && it.customStartMillis == null) {
+                                                        val cal = Calendar.getInstance().apply { add(Calendar.MONTH, -3) }
+                                                        it.copy(
+                                                            datePreset = preset,
+                                                            customStartMillis = cal.timeInMillis,
+                                                            customEndMillis = System.currentTimeMillis()
+                                                        )
+                                                    } else {
+                                                        it.copy(datePreset = preset)
+                                                    }
+                                                }
+                                                dateMenuExpanded = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Pill 4 — Custom Tags Multi-Select Dropdown
+                            val tagsActive = filter.selectedTags.isNotEmpty()
+                            val tagsLabel = when (filter.selectedTags.size) {
+                                0 -> str("tags")
+                                1 -> "#${filter.selectedTags.first()}"
+                                else -> "${str("tags")} (${filter.selectedTags.size})"
+                            }
+                            Box {
+                                CompactFilterDropdownPill(
+                                    label = tagsLabel,
+                                    highlighted = tagsActive,
+                                    leadingIcon = Icons.Default.LocalOffer,
+                                    onClick = { tagsMenuExpanded = true },
+                                    modifier = Modifier.onGloballyPositioned { tagsAnchorWidthPx = it.size.width }
+                                )
+                                CompactDropdownMenu(
+                                    expanded = tagsMenuExpanded,
+                                    onDismissRequest = { tagsMenuExpanded = false },
+                                    anchorWidthDp = with(density) { tagsAnchorWidthPx.toDp() }
+                                ) {
+                                    CompactDropdownItem(
+                                        label = str("all_tags"),
+                                        selected = !tagsActive,
+                                        onClick = {
+                                            onUpdateFilter { it.copy(selectedTags = emptySet()) }
+                                            tagsMenuExpanded = false
+                                        },
+                                        modifier = Modifier.testTag("recap_tag_filter_all")
+                                    )
+                                    HorizontalDivider(color = colors.border, thickness = 0.6.dp)
+                                    if (mergedTagOptions.isEmpty()) {
+                                        CompactDropdownItem(
+                                            label = str("no_tags_yet"),
+                                            selected = false,
+                                            enabled = false,
+                                            onClick = {}
+                                        )
+                                    } else {
+                                        mergedTagOptions.forEachIndexed { idx, tag ->
+                                            val isSelected = filter.selectedTags.any { it.equals(tag, ignoreCase = true) }
+                                            CompactDropdownItem(
+                                                label = "#$tag",
+                                                selected = isSelected,
+                                                onClick = { toggleTagFilter(tag) },
+                                                modifier = Modifier.testTag("recap_tag_filter_$idx")
+                                            )
                                         }
                                     }
                                 }
                             }
 
-                            // Custom Start / End Date Pickers (only visible when Custom preset active)
-                            AnimatedVisibility(
-                                visible = filter.datePreset == DateRangePreset.CUSTOM,
-                                enter = expandVertically() + fadeIn(),
-                                exit = shrinkVertically() + fadeOut()
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            if (hasActiveFilters) {
+                                Surface(
+                                    onClick = { resetAllFilters() },
+                                    modifier = Modifier
+                                        .height(33.dp)
+                                        .testTag("recap_reset_all_filters_button"),
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = colors.surface,
+                                    border = BorderStroke(0.8.dp, colors.border)
                                 ) {
-                                    DateRangeChip(
-                                        label = str("start_date"),
-                                        value = filter.customStartMillis?.let { Formatters.formatShortDate(it) } ?: str("select"),
-                                        onClick = { showStartDatePicker = true },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    DateRangeChip(
-                                        label = str("end_date"),
-                                        value = filter.customEndMillis?.let { Formatters.formatShortDate(it) } ?: str("select"),
-                                        onClick = { showEndDatePicker = true },
-                                        modifier = Modifier.weight(1f)
-                                    )
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .fillMaxHeight()
+                                            .padding(horizontal = 10.dp)
+                                    ) {
+                                        Text(
+                                            text = str("reset"),
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            ),
+                                            color = colors.textPrimary,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
                                 }
+                            }
+                        }
+
+                        // Custom Start / End Date Pickers (only visible when Custom preset active)
+                        AnimatedVisibility(
+                            visible = filter.datePreset == DateRangePreset.CUSTOM,
+                            enter = expandVertically() + fadeIn(),
+                            exit = shrinkVertically() + fadeOut()
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                DateRangeChip(
+                                    label = str("start_date"),
+                                    value = filter.customStartMillis?.let { Formatters.formatShortDate(it) } ?: str("select"),
+                                    onClick = { showStartDatePicker = true },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                DateRangeChip(
+                                    label = str("end_date"),
+                                    value = filter.customEndMillis?.let { Formatters.formatShortDate(it) } ?: str("select"),
+                                    onClick = { showEndDatePicker = true },
+                                    modifier = Modifier.weight(1f)
+                                )
                             }
                         }
                     }
@@ -1100,6 +1066,67 @@ private fun RecapBentoMetricTile(
 }
 
 @Composable
+private fun CompactRecapTabBar(
+    options: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    tagPrefix: String,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalTradingColors.current
+    Surface(
+        modifier = modifier.height(36.dp),
+        shape = RoundedCornerShape(50),
+        color = colors.surfaceElevated,
+        border = BorderStroke(0.8.dp, colors.border)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxHeight()
+                .padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            options.forEachIndexed { index, label ->
+                val isSelected = index == selectedIndex
+                val bgColor by animateColorAsState(
+                    targetValue = if (isSelected) colors.gold else Color.Transparent,
+                    animationSpec = tween(durationMillis = 140),
+                    label = "recap_compact_tab_bg_$index"
+                )
+                val textColor by animateColorAsState(
+                    targetValue = if (isSelected) colors.onAccent else colors.textSecondary,
+                    animationSpec = tween(durationMillis = 140),
+                    label = "recap_compact_tab_fg_$index"
+                )
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(50))
+                        .background(bgColor)
+                        .clickable(role = Role.Tab) { onSelect(index) }
+                        .padding(horizontal = 12.dp)
+                        .testTag("${tagPrefix}_$index")
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = textColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        softWrap = false
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun CompactFilterDropdownPill(
     label: String,
     highlighted: Boolean,
@@ -1110,49 +1137,46 @@ private fun CompactFilterDropdownPill(
     val colors = LocalTradingColors.current
     Surface(
         onClick = onClick,
-        modifier = modifier.height(38.dp),
+        modifier = modifier.height(33.dp),
         shape = RoundedCornerShape(10.dp),
         color = if (highlighted) colors.goldContainer else colors.surfaceElevated,
         border = BorderStroke(
-            width = 1.dp,
+            width = 0.9.dp,
             color = if (highlighted) colors.gold.copy(alpha = 0.65f) else colors.border
         )
     ) {
         Row(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(start = 10.dp, end = 6.dp),
+                .fillMaxHeight()
+                .padding(start = 10.dp, end = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
         ) {
-            Row(
-                modifier = Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                if (leadingIcon != null) {
-                    Icon(
-                        imageVector = leadingIcon,
-                        contentDescription = null,
-                        tint = if (highlighted) colors.gold else colors.textMuted,
-                        modifier = Modifier.size(14.dp)
-                    )
-                }
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Medium
-                    ),
-                    color = if (highlighted) colors.gold else colors.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+            if (leadingIcon != null) {
+                Icon(
+                    imageVector = leadingIcon,
+                    contentDescription = null,
+                    tint = if (highlighted) colors.gold else colors.textMuted,
+                    modifier = Modifier.size(12.dp)
                 )
             }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontSize = 11.sp,
+                    fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Medium
+                ),
+                color = if (highlighted) colors.gold else colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                softWrap = false,
+                modifier = Modifier.widthIn(max = 150.dp)
+            )
             Icon(
                 imageVector = Icons.Default.ArrowDropDown,
                 contentDescription = null,
                 tint = if (highlighted) colors.gold else colors.textSecondary,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(16.dp)
             )
         }
     }
@@ -1407,102 +1431,176 @@ private fun StatisticsTwoColumnCard(stats: DetailedStatistics) {
                 }
             }
 
-            // SECTION C — Long vs. Short Split (2 Equal Mini-Tiles)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                DirectionSplitTile(
-                    icon = Icons.AutoMirrored.Filled.TrendingUp,
-                    label = "LONG",
-                    tradeCount = stats.longTrades,
-                    winRatePercent = stats.longWinRatePercent,
-                    accentColor = colors.profit,
-                    progressProvider = { animProgress.value },
-                    modifier = Modifier.weight(1f)
-                )
-                DirectionSplitTile(
-                    icon = Icons.AutoMirrored.Filled.TrendingDown,
-                    label = "SHORT",
-                    tradeCount = stats.shortTrades,
-                    winRatePercent = stats.shortWinRatePercent,
-                    accentColor = colors.loss,
-                    progressProvider = { animProgress.value },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            // SECTION D — Key Highlights Grid (3 rows x 2 compact mini-tiles)
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                // Row 1: Expectancy | Max Drawdown
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    HighlightMiniTile(
-                        label = str("expectancy"),
-                        value = expectancyValueText,
-                        valueColor = expColor,
-                        modifier = Modifier.weight(1f)
-                    )
-                    HighlightMiniTile(
-                        label = str("max_drawdown"),
-                        value = maxDrawdownValueText,
-                        valueColor = ddColor,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                // Row 2: Best / Worst Streak | Avg. Hold Time
-                val winShort = str("win_short")
-                val lossShort = str("loss_short")
-                val streakAnnotated = remember(stats.longestWinStreak, stats.longestLoseStreak, colors.profit, colors.loss, colors.textMuted, winShort, lossShort) {
-                    buildAnnotatedString {
-                        withStyle(SpanStyle(color = colors.profit, fontWeight = FontWeight.Bold)) {
-                            append("${stats.longestWinStreak}$winShort")
-                        }
-                        withStyle(SpanStyle(color = colors.textMuted, fontWeight = FontWeight.Medium)) {
-                            append(" / ")
-                        }
-                        withStyle(SpanStyle(color = colors.loss, fontWeight = FontWeight.Bold)) {
-                            append("${stats.longestLoseStreak}$lossShort")
-                        }
+            // SECTION C + D — Unified 4x2 Statistics Grid Container
+            val gridHairline = Color.White.copy(alpha = 0.07f)
+            val winShort = str("win_short")
+            val lossShort = str("loss_short")
+            val streakAnnotated = remember(stats.longestWinStreak, stats.longestLoseStreak, colors.profit, colors.loss, colors.textMuted, winShort, lossShort) {
+                buildAnnotatedString {
+                    withStyle(SpanStyle(color = colors.profit, fontWeight = FontWeight.Bold)) {
+                        append("${stats.longestWinStreak}$winShort")
+                    }
+                    withStyle(SpanStyle(color = colors.textMuted, fontWeight = FontWeight.Medium)) {
+                        append(" / ")
+                    }
+                    withStyle(SpanStyle(color = colors.loss, fontWeight = FontWeight.Bold)) {
+                        append("${stats.longestLoseStreak}$lossShort")
                     }
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    HighlightAnnotatedMiniTile(
-                        label = str("best_worst_streak"),
-                        value = streakAnnotated,
-                        modifier = Modifier.weight(1f)
-                    )
-                    HighlightMiniTile(
-                        label = str("avg_hold_time"),
-                        value = stats.avgTimeInTradesFormatted,
-                        valueColor = colors.textPrimary,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
+            }
 
-                // Row 3: Top Strategy | Top Pair
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    HighlightMiniTile(
-                        label = str("top_strategy"),
-                        value = stats.mostUsedStrategy,
-                        valueColor = colors.textPrimary,
-                        modifier = Modifier.weight(1f)
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = Color(0xFF18181E),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    // Row 1: LONG | SHORT
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Max)
+                    ) {
+                        DirectionSplitCell(
+                            icon = Icons.AutoMirrored.Filled.TrendingUp,
+                            label = "LONG",
+                            tradeCount = stats.longTrades,
+                            winRatePercent = stats.longWinRatePercent,
+                            accentColor = colors.profit,
+                            progressProvider = { animProgress.value },
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                        )
+                        Box(
+                            modifier = Modifier
+                                .width(1.dp)
+                                .fillMaxHeight()
+                                .background(gridHairline)
+                        )
+                        DirectionSplitCell(
+                            icon = Icons.AutoMirrored.Filled.TrendingDown,
+                            label = "SHORT",
+                            tradeCount = stats.shortTrades,
+                            winRatePercent = stats.shortWinRatePercent,
+                            accentColor = colors.loss,
+                            progressProvider = { animProgress.value },
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(gridHairline)
                     )
-                    HighlightMiniTile(
-                        label = str("top_pair"),
-                        value = stats.mostUsedPair,
-                        valueColor = colors.gold,
-                        modifier = Modifier.weight(1f)
+
+                    // Row 2: Expectancy | Max Drawdown
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Max)
+                    ) {
+                        HighlightMiniCell(
+                            label = str("expectancy"),
+                            value = expectancyValueText,
+                            valueColor = expColor,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                        )
+                        Box(
+                            modifier = Modifier
+                                .width(1.dp)
+                                .fillMaxHeight()
+                                .background(gridHairline)
+                        )
+                        HighlightMiniCell(
+                            label = str("max_drawdown"),
+                            value = maxDrawdownValueText,
+                            valueColor = ddColor,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(gridHairline)
                     )
+
+                    // Row 3: Best / Worst Streak | Avg. Hold Time
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Max)
+                    ) {
+                        HighlightAnnotatedMiniCell(
+                            label = str("best_worst_streak"),
+                            value = streakAnnotated,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                        )
+                        Box(
+                            modifier = Modifier
+                                .width(1.dp)
+                                .fillMaxHeight()
+                                .background(gridHairline)
+                        )
+                        HighlightMiniCell(
+                            label = str("avg_hold_time"),
+                            value = stats.avgTimeInTradesFormatted,
+                            valueColor = colors.textPrimary,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(gridHairline)
+                    )
+
+                    // Row 4: Top Strategy | Top Pair
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Max)
+                    ) {
+                        HighlightMiniCell(
+                            label = str("top_strategy"),
+                            value = stats.mostUsedStrategy,
+                            valueColor = colors.textPrimary,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                        )
+                        Box(
+                            modifier = Modifier
+                                .width(1.dp)
+                                .fillMaxHeight()
+                                .background(gridHairline)
+                        )
+                        HighlightMiniCell(
+                            label = str("top_pair"),
+                            value = stats.mostUsedPair,
+                            valueColor = colors.gold,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                        )
+                    }
                 }
             }
         }
@@ -1672,7 +1770,7 @@ private fun MagnitudeComparisonRow(
 }
 
 @Composable
-private fun DirectionSplitTile(
+private fun DirectionSplitCell(
     icon: ImageVector,
     label: String,
     tradeCount: Int,
@@ -1686,160 +1784,142 @@ private fun DirectionSplitTile(
     val tradeCountText = remember(tradeCount, lang) { "$tradeCount ${tr(lang, "trade_plural")}" }
     val winRateText = remember(winRatePercent) { "${String.format(Locale.US, "%.1f%%", winRatePercent)} WR" }
     val baseWinRateFraction = remember(winRatePercent) { (winRatePercent / 100.0).toFloat().coerceIn(0f, 1f) }
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = colors.surfaceElevated,
+    Column(
         modifier = modifier
+            .fillMaxWidth()
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = label,
-                        tint = accentColor,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Text(
-                        text = label,
-                        style = MonoTypography.Tiny.copy(
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = accentColor,
-                        maxLines = 1
-                    )
-                }
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = accentColor,
+                    modifier = Modifier.size(15.dp)
+                )
                 Text(
-                    text = tradeCountText,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                    color = colors.textSecondary,
+                    text = label,
+                    style = MonoTypography.Tiny.copy(
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = accentColor,
                     maxLines = 1
                 )
             }
-
             Text(
-                text = winRateText,
-                style = MonoTypography.Small.copy(
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold
-                ),
-                color = colors.textPrimary,
+                text = tradeCountText,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                color = colors.textSecondary,
                 maxLines = 1
             )
+        }
 
-            Canvas(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(5.dp)
-                    .clip(RoundedCornerShape(999.dp))
-            ) {
-                val corner = CornerRadius(size.height / 2f, size.height / 2f)
+        Text(
+            text = winRateText,
+            style = MonoTypography.Small.copy(
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold
+            ),
+            color = colors.textPrimary,
+            maxLines = 1
+        )
+
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(5.dp)
+                .clip(RoundedCornerShape(999.dp))
+        ) {
+            val corner = CornerRadius(size.height / 2f, size.height / 2f)
+            drawRoundRect(
+                color = colors.surface,
+                size = size,
+                cornerRadius = corner
+            )
+            val barW = size.width * (baseWinRateFraction * progressProvider())
+            if (barW > 0f) {
                 drawRoundRect(
-                    color = colors.surface,
-                    size = size,
+                    color = accentColor,
+                    topLeft = Offset(0f, 0f),
+                    size = Size(barW, size.height),
                     cornerRadius = corner
                 )
-                val barW = size.width * (baseWinRateFraction * progressProvider())
-                if (barW > 0f) {
-                    drawRoundRect(
-                        color = accentColor,
-                        topLeft = Offset(0f, 0f),
-                        size = Size(barW, size.height),
-                        cornerRadius = corner
-                    )
-                }
             }
         }
     }
 }
 
 @Composable
-private fun HighlightMiniTile(
+private fun HighlightMiniCell(
     label: String,
     value: String,
     valueColor: Color,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalTradingColors.current
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = colors.surfaceElevated,
+    Column(
         modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp)
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                color = colors.textSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = value,
-                style = MonoTypography.Tiny.copy(
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold
-                ),
-                color = valueColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+            color = colors.textSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = value,
+            style = MonoTypography.Tiny.copy(
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold
+            ),
+            color = valueColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
 @Composable
-private fun HighlightAnnotatedMiniTile(
+private fun HighlightAnnotatedMiniCell(
     label: String,
     value: AnnotatedString,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalTradingColors.current
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = colors.surfaceElevated,
+    Column(
         modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp)
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                color = colors.textSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = value,
-                style = MonoTypography.Tiny.copy(
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold
-                ),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+            color = colors.textSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = value,
+            style = MonoTypography.Tiny.copy(
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }

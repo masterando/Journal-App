@@ -763,4 +763,86 @@ class ExampleUnitTest {
         )
         assertTrue(!AnalyticsEngine.isRiskLimitEditLocked(now - AnalyticsEngine.RISK_LIMIT_EDIT_LOCK_MILLIS, nowMillis = now))
     }
+
+    @Test
+    fun riskCalculator_bepPreservesSizingAndFallbackForLegacySlEqualsEntry() {
+        // 1. Trade with BEP active and original SL preserved (stopLossPrice = 98.0, entry = 100.0)
+        val preservedBepTrade = TradeEntity(
+            id = 701L,
+            marketType = MarketType.FUTURE.name,
+            accountId = 1L,
+            pair = "ETHUSDT.P",
+            side = TradeSide.LONG.name,
+            accountBalanceAtEntry = 10000.0,
+            riskPercent = 2.0,
+            entryPrice = 100.0,
+            stopLossPrice = 98.0,
+            takeProfitPrice = 106.0,
+            leverage = 5.0,
+            isBreakevenMoved = true,
+            status = TradeStatus.RUN.name
+        )
+
+        val preservedCalc = RiskCalculator.calculate(
+            marketType = MarketType.FUTURE,
+            accountBalance = preservedBepTrade.accountBalanceAtEntry,
+            riskPercent = preservedBepTrade.riskPercent,
+            side = TradeSide.LONG,
+            entryPrice = preservedBepTrade.entryPrice,
+            stopLossPrice = preservedBepTrade.stopLossPrice,
+            takeProfitPrice = preservedBepTrade.takeProfitPrice,
+            leverage = preservedBepTrade.leverage,
+            isBreakevenMoved = preservedBepTrade.isBreakevenMoved
+        )
+        assertEquals(10000.0, preservedCalc.positionSizeUsdt, 0.01)
+        assertEquals(200.0, preservedCalc.riskAmountDollar, 0.01)
+
+        val preservedMtm = RiskCalculator.calculateMarkToMarket(preservedBepTrade, markPrice = 103.0)!!
+        assertTrue(preservedMtm.hasValidPositionSize)
+        assertEquals(300.0, preservedMtm.unrealizedPnlDollar, 0.01)
+        assertEquals(0.5f, preservedMtm.slToTpProgressFraction!!, 0.001f)
+
+        val preservedPartial = RiskCalculator.calculatePartialExitPnl(
+            trade = preservedBepTrade,
+            closedPercent = 50.0,
+            exitPrice = 104.0
+        )!!
+        assertTrue(preservedPartial.hasValidPositionSize)
+        assertEquals(200.0, preservedPartial.realizedPnlDollar, 0.01)
+
+        // 2. Legacy BEP trade already persisted with stopLossPrice == entryPrice
+        val legacyBepTrade = preservedBepTrade.copy(
+            id = 702L,
+            stopLossPrice = 100.0,
+            isBreakevenMoved = true
+        )
+        val legacyCalc = RiskCalculator.calculate(
+            marketType = MarketType.FUTURE,
+            accountBalance = legacyBepTrade.accountBalanceAtEntry,
+            riskPercent = legacyBepTrade.riskPercent,
+            side = TradeSide.LONG,
+            entryPrice = legacyBepTrade.entryPrice,
+            stopLossPrice = legacyBepTrade.stopLossPrice,
+            takeProfitPrice = legacyBepTrade.takeProfitPrice,
+            leverage = legacyBepTrade.leverage,
+            isBreakevenMoved = legacyBepTrade.isBreakevenMoved
+        )
+        // Fallback positionSizeUsdt = riskAmount ($200) * leverage (5x) = $1,000
+        assertEquals(1000.0, legacyCalc.positionSizeUsdt, 0.01)
+        assertEquals(10.0, legacyCalc.positionQtyCoins, 0.001)
+        assertEquals(200.0, legacyCalc.estimatedMarginDollar, 0.01)
+        assertTrue(legacyCalc.isPriceSetupValid)
+
+        val legacyMtm = RiskCalculator.calculateMarkToMarket(legacyBepTrade, markPrice = 105.0)!!
+        assertTrue(legacyMtm.hasValidPositionSize)
+        assertEquals(50.0, legacyMtm.unrealizedPnlDollar, 0.01)
+
+        val legacyPartial = RiskCalculator.calculatePartialExitPnl(
+            trade = legacyBepTrade,
+            closedPercent = 50.0,
+            exitPrice = 105.0
+        )!!
+        assertTrue(legacyPartial.hasValidPositionSize)
+        assertEquals(25.0, legacyPartial.realizedPnlDollar, 0.01)
+    }
 }

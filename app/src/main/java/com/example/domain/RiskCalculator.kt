@@ -29,7 +29,8 @@ object RiskCalculator {
         entryPrice: Double,
         stopLossPrice: Double,
         takeProfitPrice: Double,
-        leverage: Double
+        leverage: Double,
+        isBreakevenMoved: Boolean = false
     ): RiskCalculationResult {
         val safeBalance = accountBalance.coerceAtLeast(0.0)
         val safeRiskPct = riskPercent.coerceAtLeast(0.0)
@@ -45,7 +46,11 @@ object RiskCalculator {
 
         val slDiff = abs(entryPrice - stopLossPrice)
         val slDistancePct = (slDiff / entryPrice) * 100.0
-        val positionSizeUsdt = if (slDistancePct > 0.0) riskAmount / (slDistancePct / 100.0) else 0.0
+        val positionSizeUsdt = when {
+            slDistancePct > 0.0 -> riskAmount / (slDistancePct / 100.0)
+            isBreakevenMoved && riskAmount > 0.0 -> riskAmount * safeLeverage
+            else -> 0.0
+        }
         val positionQtyCoins = if (entryPrice > 0.0) positionSizeUsdt / entryPrice else 0.0
         val estMargin = if (safeLeverage > 0.0) positionSizeUsdt / safeLeverage else positionSizeUsdt
 
@@ -55,12 +60,12 @@ object RiskCalculator {
         val projectedTpPct = if (takeProfitPrice > 0.0 && entryPrice > 0.0) (tpDiff / entryPrice) * 100.0 else 0.0
 
         val warning = when {
-            slDiff == 0.0 -> "Stop Loss cannot equal Entry Price"
-            marketType == MarketType.SPOT && stopLossPrice >= entryPrice -> "Spot SL should be below Entry Price"
+            slDiff == 0.0 && !isBreakevenMoved -> "Stop Loss cannot equal Entry Price"
+            !isBreakevenMoved && marketType == MarketType.SPOT && stopLossPrice >= entryPrice -> "Spot SL should be below Entry Price"
             marketType == MarketType.SPOT && takeProfitPrice > 0.0 && takeProfitPrice <= entryPrice -> "Spot TP should be above Entry Price"
-            marketType == MarketType.FUTURE && side == TradeSide.LONG && stopLossPrice >= entryPrice -> "LONG SL should be below Entry"
+            !isBreakevenMoved && marketType == MarketType.FUTURE && side == TradeSide.LONG && stopLossPrice >= entryPrice -> "LONG SL should be below Entry"
             marketType == MarketType.FUTURE && side == TradeSide.LONG && takeProfitPrice > 0.0 && takeProfitPrice <= entryPrice -> "LONG TP should be above Entry"
-            marketType == MarketType.FUTURE && side == TradeSide.SHORT && stopLossPrice <= entryPrice -> "SHORT SL should be above Entry"
+            !isBreakevenMoved && marketType == MarketType.FUTURE && side == TradeSide.SHORT && stopLossPrice <= entryPrice -> "SHORT SL should be above Entry"
             marketType == MarketType.FUTURE && side == TradeSide.SHORT && takeProfitPrice > 0.0 && takeProfitPrice >= entryPrice -> "SHORT TP should be below Entry"
             else -> null
         }
@@ -192,7 +197,8 @@ object RiskCalculator {
             entryPrice = trade.entryPrice,
             stopLossPrice = trade.stopLossPrice,
             takeProfitPrice = trade.takeProfitPrice,
-            leverage = trade.leverage
+            leverage = trade.leverage,
+            isBreakevenMoved = trade.isBreakevenMoved
         )
         val slicePositionUsdt = calc.positionSizeUsdt * (safePct / 100.0)
         val sync = calculatePnlFromExitPrice(
@@ -254,7 +260,8 @@ object RiskCalculator {
             entryPrice = trade.entryPrice,
             stopLossPrice = trade.stopLossPrice,
             takeProfitPrice = trade.takeProfitPrice,
-            leverage = trade.leverage
+            leverage = trade.leverage,
+            isBreakevenMoved = trade.isBreakevenMoved
         )
         val effectivePositionSize = calc.positionSizeUsdt * safeRemaining
         val sync = calculatePnlFromExitPrice(
@@ -269,8 +276,9 @@ object RiskCalculator {
             fundingDollar = fundingDollar
         ) ?: return null
 
-        val progress = if (trade.stopLossPrice > 0.0 && trade.takeProfitPrice > 0.0 && trade.takeProfitPrice != trade.stopLossPrice) {
-            val raw = (markPrice - trade.stopLossPrice) / (trade.takeProfitPrice - trade.stopLossPrice)
+        val effectiveSl = if (trade.isBreakevenMoved && trade.entryPrice > 0.0) trade.entryPrice else trade.stopLossPrice
+        val progress = if (effectiveSl > 0.0 && trade.takeProfitPrice > 0.0 && trade.takeProfitPrice != effectiveSl) {
+            val raw = (markPrice - effectiveSl) / (trade.takeProfitPrice - effectiveSl)
             raw.toFloat().coerceIn(0f, 1f)
         } else {
             null

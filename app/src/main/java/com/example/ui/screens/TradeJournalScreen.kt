@@ -4,16 +4,20 @@ import android.content.Context
 import android.net.Uri
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,12 +35,14 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -52,9 +58,7 @@ import androidx.compose.material.icons.outlined.UnfoldLess
 import androidx.compose.material.icons.outlined.UnfoldMore
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
@@ -71,6 +75,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
@@ -137,6 +142,8 @@ fun TradeJournalScreen(
     onCopyImageUri: (Uri, (String?) -> Unit) -> Unit = { _, cb -> cb(null) },
     onUpdateAfterScreenshot: (TradeEntity, String?) -> Unit = { _, _ -> },
     isSyncingAllMtm: Boolean = false,
+    syncingMtmTradeIds: Set<Long> = emptySet(),
+    onSyncLiveMtm: ((TradeEntity) -> Unit)? = null,
     onSyncAllOpenMtm: () -> Unit = {},
     isEntryLocked: Boolean = false,
     selectedTradeId: Long? = null,
@@ -265,6 +272,8 @@ fun TradeJournalScreen(
                     onMoveSlToBep = { onMoveSlToBep(detailTrade) },
                     onQuickClose = { onQuickCloseTrade(detailTrade) },
                     onLogMtm = { onLogMtm(detailTrade) },
+                    isSyncingMtm = detailTrade.id in syncingMtmTradeIds,
+                    onSyncLiveMtm = onSyncLiveMtm?.let { fn -> { fn(detailTrade) } },
                     onPartialExit = { onPartialExit(detailTrade) },
                     onDeletePartialExit = onDeletePartialExit,
                     onAiReview = { onAiReviewTrade(detailTrade) },
@@ -370,91 +379,220 @@ fun TradeJournalScreen(
                 }
             }
 
-            // Compact Search Pair + Collapsible Filter Drawer
+            // Slim Single-Row Toolbar: Left [ Search + Filter ] | Right [ + Add + Compact ]
             item(key = "journal_filters", contentType = "filters") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        OutlinedTextField(
-                            value = filter.pairQuery,
-                            onValueChange = { q -> onUpdateFilter { it.copy(pairQuery = q) } },
-                            placeholder = {
-                                Text(
-                                    text = if (lang == "ID") "Cari" else "Search",
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            },
-                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(20.dp)) },
-                            trailingIcon = {
-                                if (filter.pairQuery.isNotBlank()) {
-                                    IconButton(
-                                        onClick = {
-                                            focusManager.clearFocus()
-                                            keyboardController?.hide()
-                                            onUpdateFilter { it.copy(pairQuery = "") }
-                                        },
-                                        modifier = Modifier.size(48.dp)
-                                    ) {
-                                        Icon(Icons.Default.Clear, contentDescription = "Clear search", modifier = Modifier.size(18.dp))
-                                    }
-                                }
-                            },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                            keyboardActions = KeyboardActions(
-                                onDone = {
-                                    focusManager.clearFocus()
-                                    keyboardController?.hide()
-                                }
-                            ),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("pair_search_${marketType.name.lowercase()}")
-                        )
-
-                        val isFilterHighlighted = filtersExpanded || activeFilterCount > 0
-                        Box(contentAlignment = Alignment.TopEnd) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Surface(
-                                onClick = { filtersExpanded = !filtersExpanded },
                                 shape = RoundedCornerShape(12.dp),
-                                color = if (isFilterHighlighted) colors.goldContainer else colors.surfaceElevated,
+                                color = colors.surfaceElevated,
                                 border = BorderStroke(
-                                    1.dp,
-                                    if (isFilterHighlighted) colors.gold.copy(alpha = 0.6f) else colors.border.copy(alpha = 0.55f)
+                                    0.9.dp,
+                                    if (filter.pairQuery.isNotBlank()) colors.gold.copy(alpha = 0.55f) else colors.border.copy(alpha = 0.55f)
                                 ),
                                 modifier = Modifier
-                                    .size(54.dp)
-                                    .testTag("toggle_filters_${marketType.name.lowercase()}")
+                                    .weight(1f, fill = false)
+                                    .widthIn(min = 150.dp, max = 210.dp)
+                                    .height(38.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Search,
+                                        contentDescription = null,
+                                        tint = colors.textSecondary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Box(
+                                        modifier = Modifier.weight(1f),
+                                        contentAlignment = Alignment.CenterStart
+                                    ) {
+                                        if (filter.pairQuery.isEmpty()) {
+                                            Text(
+                                                text = if (lang == "ID") "Cari" else "Search",
+                                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
+                                                color = colors.textMuted,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        BasicTextField(
+                                            value = filter.pairQuery,
+                                            onValueChange = { q -> onUpdateFilter { it.copy(pairQuery = q) } },
+                                            singleLine = true,
+                                            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                                fontSize = 13.sp,
+                                                color = colors.textPrimary
+                                            ),
+                                            cursorBrush = SolidColor(colors.gold),
+                                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                            keyboardActions = KeyboardActions(
+                                                onDone = {
+                                                    focusManager.clearFocus()
+                                                    keyboardController?.hide()
+                                                }
+                                            ),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("pair_search_${marketType.name.lowercase()}")
+                                        )
+                                    }
+                                    if (filter.pairQuery.isNotBlank()) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(22.dp)
+                                                .clip(CircleShape)
+                                                .clickable {
+                                                    focusManager.clearFocus()
+                                                    keyboardController?.hide()
+                                                    onUpdateFilter { it.copy(pairQuery = "") }
+                                                },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Clear,
+                                                contentDescription = "Clear search",
+                                                tint = colors.textSecondary,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            val isFilterHighlighted = filtersExpanded || activeFilterCount > 0
+                            Box(contentAlignment = Alignment.TopEnd) {
+                                Surface(
+                                    onClick = { filtersExpanded = !filtersExpanded },
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (isFilterHighlighted) colors.goldContainer else colors.surfaceElevated,
+                                    border = BorderStroke(
+                                        0.9.dp,
+                                        if (isFilterHighlighted) colors.gold.copy(alpha = 0.6f) else colors.border.copy(alpha = 0.55f)
+                                    ),
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .testTag("toggle_filters_${marketType.name.lowercase()}")
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Default.Tune,
+                                            contentDescription = if (filtersExpanded) "Hide filters" else "Show filters",
+                                            tint = if (isFilterHighlighted) colors.gold else colors.textSecondary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                                if (activeFilterCount > 0) {
+                                    Box(
+                                        modifier = Modifier
+                                            .offset(x = 3.dp, y = (-3).dp)
+                                            .size(16.dp)
+                                            .clip(CircleShape)
+                                            .background(colors.gold),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = activeFilterCount.toString(),
+                                            style = MonoTypography.Tiny.copy(
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.Bold
+                                            ),
+                                            color = colors.background,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Spacer(Modifier.width(8.dp))
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                onClick = onAddTrade,
+                                shape = CircleShape,
+                                color = if (isEntryLocked) colors.surfaceElevated else Color(0xFFF4F4F5),
+                                border = if (isEntryLocked) BorderStroke(0.8.dp, colors.border) else null,
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .graphicsLayer { alpha = if (isEntryLocked) 0.48f else 1f }
+                                    .testTag("fab_add_${marketType.name.lowercase()}")
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
-                                        imageVector = Icons.Default.Tune,
-                                        contentDescription = if (filtersExpanded) "Hide filters" else "Show filters",
-                                        tint = if (isFilterHighlighted) colors.gold else colors.textSecondary,
-                                        modifier = Modifier.size(22.dp)
+                                        imageVector = Icons.Default.Add,
+                                        contentDescription = stringResource(R.string.cd_add_trade),
+                                        tint = if (isEntryLocked) colors.textMuted else Color(0xFF09090B),
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 }
                             }
-                            if (activeFilterCount > 0) {
-                                Box(
-                                    modifier = Modifier
-                                        .offset(x = 4.dp, y = (-4).dp)
-                                        .size(20.dp)
-                                        .clip(CircleShape)
-                                        .background(colors.gold),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = activeFilterCount.toString(),
-                                        style = MonoTypography.Tiny.copy(fontWeight = FontWeight.Bold),
-                                        color = colors.background,
-                                        maxLines = 1
-                                    )
+
+                            val compactBg by animateColorAsState(
+                                targetValue = if (isCompactMode) Color(0xFFF4F4F5) else Color(0xFF1D1D22),
+                                animationSpec = tween(180),
+                                label = "compact_bg"
+                            )
+                            val compactTint by animateColorAsState(
+                                targetValue = if (isCompactMode) Color(0xFF09090B) else Color(0xFFD4D4D8),
+                                animationSpec = tween(180),
+                                label = "compact_tint"
+                            )
+                            val compactRotation by animateFloatAsState(
+                                targetValue = if (isCompactMode) 180f else 0f,
+                                animationSpec = tween(220),
+                                label = "compact_rotation"
+                            )
+
+                            Surface(
+                                onClick = {
+                                    val next = !isCompactMode
+                                    isCompactMode = next
+                                    uiPrefs.edit().putBoolean(compactPrefKey, next).apply()
+                                },
+                                shape = CircleShape,
+                                color = compactBg,
+                                border = if (isCompactMode) null else BorderStroke(0.8.dp, colors.border.copy(alpha = 0.7f)),
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .testTag("compact_mode_toggle_${marketType.name.lowercase()}")
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    AnimatedContent(
+                                        targetState = isCompactMode,
+                                        transitionSpec = {
+                                            (scaleIn(initialScale = 0.8f, animationSpec = tween(140)) + fadeIn(tween(140)))
+                                                .togetherWith(fadeOut(tween(100)))
+                                        },
+                                        label = "compact_icon_morph"
+                                    ) { compact ->
+                                        Icon(
+                                            imageVector = if (compact) Icons.Outlined.UnfoldMore else Icons.Outlined.UnfoldLess,
+                                            contentDescription = if (compact) "Switch to normal card view" else "Switch to compact card view",
+                                            tint = compactTint,
+                                            modifier = Modifier
+                                                .size(19.dp)
+                                                .graphicsLayer { rotationZ = compactRotation }
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -656,71 +794,6 @@ fun TradeJournalScreen(
                 }
             }
 
-            // Clean Section Header Row (Trades count + Icon-only Add & Compact Mode Buttons)
-            item(key = "journal_trades_header", contentType = "trades_header") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 2.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = strFmt("trades_header_fmt", memoizedTrades.size),
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = colors.textPrimary,
-                        maxLines = 1
-                    )
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Surface(
-                            onClick = onAddTrade,
-                            shape = CircleShape,
-                            color = if (isEntryLocked) colors.surfaceElevated else Color(0xFFF4F4F5),
-                            border = if (isEntryLocked) BorderStroke(0.8.dp, colors.border) else null,
-                            modifier = Modifier
-                                .size(38.dp)
-                                .graphicsLayer { alpha = if (isEntryLocked) 0.48f else 1f }
-                                .testTag("fab_add_${marketType.name.lowercase()}")
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Default.Add,
-                                    contentDescription = stringResource(R.string.cd_add_trade),
-                                    tint = if (isEntryLocked) colors.textMuted else Color(0xFF09090B),
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-
-                        Surface(
-                            onClick = {
-                                val next = !isCompactMode
-                                isCompactMode = next
-                                uiPrefs.edit().putBoolean(compactPrefKey, next).apply()
-                            },
-                            shape = CircleShape,
-                            color = if (isCompactMode) Color(0xFFF4F4F5) else Color(0xFF1D1D22),
-                            border = if (isCompactMode) null else BorderStroke(0.8.dp, colors.border.copy(alpha = 0.7f)),
-                            modifier = Modifier
-                                .size(38.dp)
-                                .testTag("compact_mode_toggle_${marketType.name.lowercase()}")
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = if (isCompactMode) Icons.Outlined.UnfoldMore else Icons.Outlined.UnfoldLess,
-                                    contentDescription = if (isCompactMode) "Switch to normal card view" else "Switch to compact card view",
-                                    tint = if (isCompactMode) Color(0xFF09090B) else Color(0xFFD4D4D8),
-                                    modifier = Modifier.size(19.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
             if (memoizedTrades.isEmpty()) {
                 item(key = "empty_trades", contentType = "empty_state") {
                     EmptyStateCard(
@@ -734,11 +807,11 @@ fun TradeJournalScreen(
                     )
                 }
             } else {
-                items(
+                itemsIndexed(
                     items = memoizedTrades,
-                    key = { it.id },
-                    contentType = { if (isCompactMode) "trade_card_compact" else "trade_card" }
-                ) { trade ->
+                    key = { _, it -> it.id },
+                    contentType = { _, _ -> "trade_card" }
+                ) { index, trade ->
                     ExpandableTradeCard(
                         trade = trade,
                         accountName = accountDisplayNamesById[trade.accountId] ?: defaultAccountDisplayName,
@@ -749,7 +822,8 @@ fun TradeJournalScreen(
                         onMoveSlToBep = { onMoveSlToBep(trade) },
                         onQuickClose = { onQuickCloseTrade(trade) },
                         onLogMtm = { onLogMtm(trade) },
-                        isCompact = isCompactMode
+                        isCompact = isCompactMode,
+                        cardIndex = index
                     )
                 }
             }

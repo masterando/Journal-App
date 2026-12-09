@@ -33,6 +33,7 @@ import com.example.data.TradeTagEntity
 import com.example.domain.AiTradeCoachService
 import com.example.domain.AnalyticsEngine
 import com.example.domain.AuthUserState
+import com.example.domain.CloudBackupPreview
 import com.example.domain.CloudSyncManager
 import com.example.domain.CloudSyncMetadata
 import com.example.domain.CloudSyncUiState
@@ -42,6 +43,7 @@ import com.example.domain.LivePriceService
 import com.example.domain.RecapAnalytics
 import com.example.domain.RiskCalculator
 import com.example.domain.RiskGuardrailsState
+import com.google.firebase.firestore.ListenerRegistration
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -55,6 +57,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -252,6 +256,12 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
     val pendingCloudRestorePrompt: StateFlow<CloudSyncMetadata?> = _pendingCloudRestorePrompt.asStateFlow()
 
     private var autoSyncJob: Job? = null
+    private var cloudSyncListener: ListenerRegistration? = null
+    private var cloudSyncListenerUid: String? = null
+    private var lastAppliedCloudTimestampMillis: Long = 0L
+    private var isUploadingToCloud: Boolean = false
+    private var isApplyingRemoteSnapshot: Boolean = false
+    private var isCheckingCloudOnSignIn: Boolean = false
 
     val lastUsedTradeDefaults: StateFlow<LastUsedTradeDefaults> = repository.lastUsedTradeDefaults
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), LastUsedTradeDefaults())
@@ -388,6 +398,9 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
     private val _isSyncingAllMtm = MutableStateFlow(false)
     val isSyncingAllMtm: StateFlow<Boolean> = _isSyncingAllMtm.asStateFlow()
 
+    private val _syncingMtmTradeIds = MutableStateFlow<Set<Long>>(emptySet())
+    val syncingMtmTradeIds: StateFlow<Set<Long>> = _syncingMtmTradeIds.asStateFlow()
+
     private val _storageSummary = MutableStateFlow(LocalStorageSummary())
     val storageSummary: StateFlow<LocalStorageSummary> = _storageSummary.asStateFlow()
 
@@ -450,6 +463,28 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
                 Formatters.sessionTimezone = tz
             }
         }
+        viewModelScope.launch {
+            lastAppliedCloudTimestampMillis = repository.lastCloudSyncMillis.first()
+            combine(authUser, autoCloudSyncEnabled) { user, autoEnabled ->
+                user to autoEnabled
+            }
+                .distinctUntilChanged()
+                .collect { (user, autoEnabled) ->
+                    val shouldListen = user.isSignedIn && user.uid.isNotBlank() && autoEnabled
+                    if (!shouldListen) {
+                        detachCloudSyncListener()
+                    } else if (cloudSyncListener == null || cloudSyncListenerUid != user.uid) {
+                        detachCloudSyncListener()
+                        cloudSyncListenerUid = user.uid
+                        cloudSyncListener = CloudSyncManager.observeCloudSync(
+                            context = getApplication(),
+                            uid = user.uid
+                        ) { remote ->
+                            handleRemoteCloudSnapshot(user.uid, remote)
+                        }
+                    }
+                }
+        }
     }
 
     fun selectTab(tab: MainTab) {
@@ -460,7 +495,9 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
         if (_isAuthLoading.value) return
         viewModelScope.launch {
             _isAuthLoading.value = true
+            isCheckingCloudOnSignIn = true
             _authErrorMessage.value = null
+            var startedCloudCheck = false
             try {
                 val result = GoogleAuthManager.signInWithGoogle(activityContext)
                 result.onSuccess { user ->
@@ -468,6 +505,7 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
                     val label = user.displayName.ifBlank { user.email.ifBlank { "Google Account" } }
                     _snackbarMessages.tryEmit("Signed in as $label")
                     if (user.uid.isNotBlank()) {
+                        startedCloudCheck = true
                         checkCloudBackupAfterSignIn(user.uid)
                     }
                 }.onFailure { err ->
@@ -476,6 +514,9 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
                     _snackbarMessages.tryEmit(message)
                 }
             } finally {
+                if (!startedCloudCheck) {
+                    isCheckingCloudOnSignIn = false
+                }
                 _isAuthLoading.value = false
             }
         }
@@ -487,6 +528,8 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
             try {
                 autoSyncJob?.cancel()
                 autoSyncJob = null
+                detachCloudSyncListener()
+                lastAppliedCloudTimestampMillis = 0L
                 _pendingCloudRestorePrompt.value = null
                 _cloudSyncState.value = CloudSyncUiState.Idle
                 GoogleAuthManager.signOut(getApplication())
@@ -511,6 +554,7 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
             if (!enabled) {
                 autoSyncJob?.cancel()
                 autoSyncJob = null
+                detachCloudSyncListener()
             }
             _snackbarMessages.tryEmit(
                 if (enabled) "Auto Cloud Sync enabled" else "Auto Cloud Sync paused"
@@ -552,6 +596,7 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
                 }
                 restoreResult.onSuccess { restoredTrades ->
                     val syncedAt = if (updatedAtMillis > 0L) updatedAtMillis else System.currentTimeMillis()
+                    lastAppliedCloudTimestampMillis = maxOf(lastAppliedCloudTimestampMillis, syncedAt)
                     repository.setLastCloudSyncMillis(syncedAt)
                     _cloudSyncState.value = CloudSyncUiState.Success(syncedAt)
                     refreshStorageSummary()
@@ -588,15 +633,76 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
 
     private fun checkCloudBackupAfterSignIn(uid: String) {
         viewModelScope.launch {
-            val metadataResult = CloudSyncManager.fetchCloudMetadata(getApplication(), uid)
-            metadataResult.onSuccess { metadata ->
-                if (metadata.exists) {
-                    _pendingCloudRestorePrompt.value = metadata
-                } else if (autoCloudSyncEnabled.value) {
-                    performCloudPush(uid, showSnackbar = false)
+            try {
+                val metadataResult = CloudSyncManager.fetchCloudMetadata(getApplication(), uid)
+                metadataResult.onSuccess { metadata ->
+                    if (metadata.exists) {
+                        _pendingCloudRestorePrompt.value = metadata
+                    } else if (autoCloudSyncEnabled.value) {
+                        performCloudPush(uid, showSnackbar = false)
+                    }
                 }
+            } finally {
+                isCheckingCloudOnSignIn = false
             }
         }
+    }
+
+    private fun detachCloudSyncListener() {
+        cloudSyncListener?.remove()
+        cloudSyncListener = null
+        cloudSyncListenerUid = null
+    }
+
+    private fun handleRemoteCloudSnapshot(expectedUid: String, remote: CloudBackupPreview) {
+        viewModelScope.launch {
+            val activeUser = authUser.value
+            if (!activeUser.isSignedIn || activeUser.uid != expectedUid || !autoCloudSyncEnabled.value) {
+                return@launch
+            }
+            if (isUploadingToCloud || isCheckingCloudOnSignIn || _pendingCloudRestorePrompt.value != null) {
+                return@launch
+            }
+            val currentKnownTs = maxOf(lastAppliedCloudTimestampMillis, lastCloudSyncMillis.value)
+            if (remote.updatedAtMillis <= currentKnownTs + 500L) {
+                return@launch
+            }
+            if (isApplyingRemoteSnapshot) {
+                return@launch
+            }
+
+            isApplyingRemoteSnapshot = true
+            autoSyncJob?.cancel()
+            autoSyncJob = null
+            val previousTs = currentKnownTs
+            lastAppliedCloudTimestampMillis = remote.updatedAtMillis
+
+            try {
+                val restoreResult = withContext(Dispatchers.IO) {
+                    runCatching { repository.restoreCloudJsonSnapshot(remote.payloadJson) }
+                }
+                restoreResult.onSuccess {
+                    val syncedAt = remote.updatedAtMillis
+                    lastAppliedCloudTimestampMillis = maxOf(lastAppliedCloudTimestampMillis, syncedAt)
+                    repository.setLastCloudSyncMillis(syncedAt)
+                    _cloudSyncState.value = CloudSyncUiState.Success(syncedAt)
+                    refreshStorageSummary()
+                    val sourceLabel = remote.deviceName.ifBlank { "Cloud" }
+                    _snackbarMessages.tryEmit("Auto-synced from $sourceLabel")
+                }.onFailure { err ->
+                    lastAppliedCloudTimestampMillis = previousTs
+                    android.util.Log.w("CloudSync", "Auto-pull restore failed: ${err.message}")
+                }
+            } finally {
+                isApplyingRemoteSnapshot = false
+            }
+        }
+    }
+
+    override fun onCleared() {
+        detachCloudSyncListener()
+        autoSyncJob?.cancel()
+        super.onCleared()
     }
 
     private fun scheduleAutoSync() {
@@ -611,7 +717,7 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
             if (!activeUser.isSignedIn || activeUser.uid.isBlank() || !autoCloudSyncEnabled.value || _pendingCloudRestorePrompt.value != null) {
                 return@launch
             }
-            if (_cloudSyncState.value is CloudSyncUiState.Syncing) {
+            if (_cloudSyncState.value is CloudSyncUiState.Syncing || isUploadingToCloud) {
                 return@launch
             }
             performCloudPush(activeUser.uid, showSnackbar = false)
@@ -619,38 +725,44 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private suspend fun performCloudPush(uid: String, showSnackbar: Boolean) {
+        isUploadingToCloud = true
         _cloudSyncState.value = CloudSyncUiState.Syncing
-        val exportResult = withContext(Dispatchers.IO) {
-            runCatching { repository.exportJsonSnapshotWithCount() }
-        }
-        val (payloadJson, tradeCount) = exportResult.getOrElse { err ->
-            val msg = err.localizedMessage?.takeIf { it.isNotBlank() } ?: "Failed to build backup snapshot"
-            _cloudSyncState.value = CloudSyncUiState.Error(msg)
-            if (showSnackbar) {
-                _snackbarMessages.tryEmit("Cloud sync failed: $msg")
+        try {
+            val exportResult = withContext(Dispatchers.IO) {
+                runCatching { repository.exportJsonSnapshotWithCount() }
             }
-            return
-        }
+            val (payloadJson, tradeCount) = exportResult.getOrElse { err ->
+                val msg = err.localizedMessage?.takeIf { it.isNotBlank() } ?: "Failed to build backup snapshot"
+                _cloudSyncState.value = CloudSyncUiState.Error(msg)
+                if (showSnackbar) {
+                    _snackbarMessages.tryEmit("Cloud sync failed: $msg")
+                }
+                return
+            }
 
-        val pushResult = CloudSyncManager.pushSnapshot(
-            context = getApplication(),
-            uid = uid,
-            payloadJson = payloadJson,
-            tradeCount = tradeCount
-        )
-        pushResult.onSuccess { syncedAtMillis ->
-            repository.setLastCloudSyncMillis(syncedAtMillis)
-            _cloudSyncState.value = CloudSyncUiState.Success(syncedAtMillis)
-            if (showSnackbar) {
-                val tradeWord = if (tradeCount == 1) "trade" else "trades"
-                _snackbarMessages.tryEmit("Synced $tradeCount $tradeWord to cloud")
+            val pushResult = CloudSyncManager.pushSnapshot(
+                context = getApplication(),
+                uid = uid,
+                payloadJson = payloadJson,
+                tradeCount = tradeCount
+            )
+            pushResult.onSuccess { syncedAtMillis ->
+                lastAppliedCloudTimestampMillis = maxOf(lastAppliedCloudTimestampMillis, syncedAtMillis)
+                repository.setLastCloudSyncMillis(syncedAtMillis)
+                _cloudSyncState.value = CloudSyncUiState.Success(syncedAtMillis)
+                if (showSnackbar) {
+                    val tradeWord = if (tradeCount == 1) "trade" else "trades"
+                    _snackbarMessages.tryEmit("Synced $tradeCount $tradeWord to cloud")
+                }
+            }.onFailure { err ->
+                val msg = err.localizedMessage?.takeIf { it.isNotBlank() } ?: "Cloud sync failed"
+                _cloudSyncState.value = CloudSyncUiState.Error(msg)
+                if (showSnackbar) {
+                    _snackbarMessages.tryEmit("Cloud sync failed: $msg")
+                }
             }
-        }.onFailure { err ->
-            val msg = err.localizedMessage?.takeIf { it.isNotBlank() } ?: "Cloud sync failed"
-            _cloudSyncState.value = CloudSyncUiState.Error(msg)
-            if (showSnackbar) {
-                _snackbarMessages.tryEmit("Cloud sync failed: $msg")
-            }
+        } finally {
+            isUploadingToCloud = false
         }
     }
 
@@ -1155,7 +1267,6 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
             return@launch
         }
         val updated = trade.copy(
-            stopLossPrice = trade.entryPrice,
             isBreakevenMoved = true
         )
         repository.saveTrade(updated, recordAsLastUsed = false)
@@ -1196,7 +1307,6 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
         val didMoveBep = moveSlToBep && trade.entryPrice > 0.0 && !trade.isBreakevenMoved
         if (didMoveBep) {
             updatedTrade = updatedTrade.copy(
-                stopLossPrice = trade.entryPrice,
                 isBreakevenMoved = true
             )
         }
@@ -1219,7 +1329,8 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
                 entryPrice = trade.entryPrice,
                 stopLossPrice = trade.stopLossPrice,
                 takeProfitPrice = trade.takeProfitPrice,
-                leverage = trade.leverage
+                leverage = trade.leverage,
+                isBreakevenMoved = updatedTrade.isBreakevenMoved
             )
             val (_, totalPct) = RiskCalculator.calculateMetricsFromNetPnl(
                 netPnlDollar = totalBookedPnl,
@@ -1271,6 +1382,55 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
                 marketType = MarketType.fromString(trade.marketType)
             )
             onResult(result)
+        }
+    }
+
+    fun syncLiveMtmForTrade(trade: TradeEntity) {
+        if (trade.id in _syncingMtmTradeIds.value) return
+        viewModelScope.launch {
+            _syncingMtmTradeIds.update { it + trade.id }
+            try {
+                val marketType = MarketType.fromString(trade.marketType)
+                val res = LivePriceService.fetchLivePrice(
+                    rawPair = trade.pair,
+                    marketType = marketType
+                )
+                val live = res.getOrNull()
+                if (live == null) {
+                    val reason = res.exceptionOrNull()?.localizedMessage?.takeIf { it.isNotBlank() } ?: "Unavailable"
+                    _snackbarMessages.tryEmit("Could not sync ${trade.pair} live price: $reason")
+                    return@launch
+                }
+                val remainingFraction = RiskCalculator.remainingPositionFraction(
+                    partialExitsByTradeId.value[trade.id].orEmpty()
+                )
+                val mtm = RiskCalculator.calculateMarkToMarket(
+                    trade = trade,
+                    markPrice = live.price,
+                    remainingFraction = remainingFraction
+                )
+                if (mtm == null) {
+                    _snackbarMessages.tryEmit("Could not calculate MTM for ${trade.pair}")
+                    return@launch
+                }
+                repository.addMtmUpdate(
+                    MtmUpdateEntity(
+                        tradeId = trade.id,
+                        timestampMillis = live.fetchedAtMillis,
+                        markPrice = live.price,
+                        unrealizedPnlDollar = mtm.unrealizedPnlDollar,
+                        unrealizedPnlR = mtm.unrealizedPnlR,
+                        unrealizedPnlPercent = mtm.unrealizedPnlPercent,
+                        note = "Auto Live · ${live.source}"
+                    )
+                )
+                _snackbarMessages.tryEmit(
+                    "${trade.pair} synced @ ${Formatters.formatPrice(live.price)} · ${Formatters.formatUsd(mtm.unrealizedPnlDollar, true)} (${Formatters.formatR(mtm.unrealizedPnlR)})"
+                )
+                scheduleAutoSync()
+            } finally {
+                _syncingMtmTradeIds.update { it - trade.id }
+            }
         }
     }
 

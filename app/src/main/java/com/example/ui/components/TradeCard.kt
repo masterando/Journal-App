@@ -1,5 +1,15 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -34,6 +44,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -80,6 +91,7 @@ fun ExpandableTradeCard(
     onQuickClose: () -> Unit,
     onLogMtm: () -> Unit,
     isCompact: Boolean = false,
+    cardIndex: Int = 0,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalTradingColors.current
@@ -117,7 +129,8 @@ fun ExpandableTradeCard(
         trade.entryPrice,
         trade.stopLossPrice,
         trade.takeProfitPrice,
-        trade.leverage
+        trade.leverage,
+        trade.isBreakevenMoved
     ) {
         if (status == TradeStatus.RUN) {
             RiskCalculator.calculate(
@@ -128,7 +141,8 @@ fun ExpandableTradeCard(
                 entryPrice = trade.entryPrice,
                 stopLossPrice = trade.stopLossPrice,
                 takeProfitPrice = trade.takeProfitPrice,
-                leverage = trade.leverage
+                leverage = trade.leverage,
+                isBreakevenMoved = trade.isBreakevenMoved
             )
         } else {
             null
@@ -257,71 +271,121 @@ fun ExpandableTradeCard(
         }
     }
 
+    val staggerDelay = if (cardIndex < 8) cardIndex * 16 else 0
+    val cardCorner by animateDpAsState(
+        targetValue = if (isCompact) 16.dp else 24.dp,
+        animationSpec = tween(200),
+        label = "card_corner"
+    )
+    val horizontalPadding by animateDpAsState(
+        targetValue = if (isCompact) 14.dp else 18.dp,
+        animationSpec = tween(180),
+        label = "card_hpad"
+    )
+    val verticalPadding by animateDpAsState(
+        targetValue = if (isCompact) 10.dp else 18.dp,
+        animationSpec = tween(180),
+        label = "card_vpad"
+    )
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .testTag("trade_card_${trade.id}"),
-        shape = RoundedCornerShape(if (isCompact) 16.dp else 24.dp),
+        shape = RoundedCornerShape(cardCorner),
         color = colors.surface,
         border = BorderStroke(
             width = 0.8.dp,
             color = if (status == TradeStatus.RUN) colors.gold.copy(alpha = 0.42f) else colors.border
         )
     ) {
-        if (isCompact) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onClick)
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .animateContentSize(
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                )
+                .clickable(onClick = onClick)
+                .padding(horizontal = horizontalPadding, vertical = verticalPadding)
+        ) {
+            // Top Row (Always Visible): Pair + #tradeNumber on the left | Primary PnL (+ subMetric in normal mode) on the right
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 10.dp),
+                verticalAlignment = if (isCompact) Alignment.CenterVertically else Alignment.Top
             ) {
-                // Line 1: Pair + #tradeNumber on the left | PnL $ on the right
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(if (isCompact) 5.dp else 6.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(
-                            text = trade.pair.ifBlank { "PAIR" },
-                            style = MaterialTheme.typography.titleMedium.copy(
+                    Text(
+                        text = trade.pair.ifBlank { "PAIR" },
+                        style = if (isCompact) {
+                            MaterialTheme.typography.titleMedium.copy(
                                 fontSize = 15.5.sp,
                                 fontWeight = FontWeight.Bold
-                            ),
-                            color = colors.textPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        Text(
-                            text = "#${trade.tradeNumber}",
-                            style = MonoTypography.Tiny.copy(
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Normal
-                            ),
-                            color = colors.textMuted.copy(alpha = 0.65f),
-                            maxLines = 1
-                        )
-                    }
+                            )
+                        } else {
+                            MaterialTheme.typography.titleLarge.copy(
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        },
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    Text(
+                        text = "#${trade.tradeNumber}",
+                        style = MonoTypography.Tiny.copy(
+                            fontSize = if (isCompact) 10.5.sp else 11.sp,
+                            fontWeight = FontWeight.Normal
+                        ),
+                        color = colors.textMuted.copy(alpha = 0.65f),
+                        maxLines = 1
+                    )
+                }
+
+                Column(horizontalAlignment = Alignment.End) {
                     Text(
                         text = primaryMetric,
                         style = MonoTypography.Medium.copy(
-                            fontSize = 14.5.sp,
+                            fontSize = if (isCompact) 14.5.sp else 16.sp,
                             fontWeight = FontWeight.Bold
                         ),
                         color = pnlColor,
                         maxLines = 1
                     )
+                    AnimatedVisibility(
+                        visible = !isCompact,
+                        enter = fadeIn(tween(150, delayMillis = staggerDelay)) + expandVertically(tween(180, delayMillis = staggerDelay)),
+                        exit = fadeOut(tween(100)) + shrinkVertically(tween(150))
+                    ) {
+                        Text(
+                            text = subMetric,
+                            style = MonoTypography.Tiny,
+                            color = pnlColor.copy(alpha = 0.80f),
+                            maxLines = 1
+                        )
+                    }
                 }
+            }
 
-                // Line 2: LONG/SHORT + leverage + status badge + quick BEP/Close micro-pills (if RUN) | ±X.XXR (or %)
+            // Compact Line 2: LONG/SHORT + leverage + status badge + quick BEP/Close micro-pills (if RUN) | ±X.XXR (or %)
+            AnimatedVisibility(
+                visible = isCompact,
+                enter = fadeIn(tween(150, delayMillis = staggerDelay)) + expandVertically(tween(180, delayMillis = staggerDelay)),
+                exit = fadeOut(tween(100)) + shrinkVertically(tween(150))
+            ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -420,338 +484,292 @@ fun ExpandableTradeCard(
                     )
                 }
             }
-        } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onClick)
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+
+            // Collapsible Normal Mode Details: Directional/Date, Grade/Rule/Account, Strategy/Partial/Tags, and RUN Actions
+            AnimatedVisibility(
+                visible = !isCompact,
+                enter = fadeIn(tween(150, delayMillis = staggerDelay)) + expandVertically(tween(200, delayMillis = staggerDelay)),
+                exit = fadeOut(tween(100, delayMillis = staggerDelay)) + shrinkVertically(tween(170, delayMillis = staggerDelay))
             ) {
-            // Row 1: Pair name (titleLarge bold + tiny muted #N) | Large bold PnL (+248.60 USD or OPEN)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.Top
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text(
-                        text = trade.pair.ifBlank { "PAIR" },
-                        style = MaterialTheme.typography.titleLarge.copy(
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = colors.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    Text(
-                        text = "#${trade.tradeNumber}",
-                        style = MonoTypography.Tiny.copy(
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Normal
-                        ),
-                        color = colors.textMuted.copy(alpha = 0.65f),
-                        maxLines = 1
-                    )
-                }
-
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        text = primaryMetric,
-                        style = MonoTypography.Medium.copy(
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = pnlColor,
-                        maxLines = 1
-                    )
-                    Text(
-                        text = subMetric,
-                        style = MonoTypography.Tiny,
-                        color = pnlColor.copy(alpha = 0.80f),
-                        maxLines = 1
-                    )
-                }
-            }
-
-            // Row 2: Circular directional icon + "Long 5x"/"Spot" + Status | Date & time
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(22.dp)
-                            .clip(CircleShape)
-                            .background(if (isUpward) colors.profitContainer else colors.lossContainer),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = if (isUpward) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward,
-                            contentDescription = directionLabel,
-                            tint = if (isUpward) colors.profit else colors.loss,
-                            modifier = Modifier.size(13.dp)
-                        )
-                    }
-                    Text(
-                        text = directionLabel,
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = colors.textPrimary,
-                        maxLines = 1
-                    )
-                    Text(
-                        text = "·",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.textMuted
-                    )
-                    Text(
-                        text = statusText,
-                        style = MonoTypography.Tiny.copy(fontWeight = FontWeight.Bold),
-                        color = statusTint,
-                        maxLines = 1
-                    )
-                    if (trade.isBreakevenMoved) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(colors.profitContainer)
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                        ) {
-                            Text(
-                                text = "SL @ BEP",
-                                style = MonoTypography.Tiny.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                                color = colors.profit,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                }
-
-                Text(
-                    text = openDateText,
-                    style = MonoTypography.Tiny,
-                    color = colors.textSecondary,
-                    maxLines = 1
-                )
-            }
-
-            // Row 3: Star + "Grade X/10" + Rule Check status (Checked / Some / Not Checked)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Star,
-                    contentDescription = null,
-                    tint = colors.gold,
-                    modifier = Modifier.size(14.dp)
-                )
-                Text(
-                    text = gradeText,
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = colors.textPrimary,
-                    maxLines = 1
-                )
-                Text(
-                    text = "·",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.textMuted
-                )
-                Text(
-                    text = ruleCheckText,
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = ruleTint,
-                    maxLines = 1
-                )
-                if (accountDisplayName.isNotBlank()) {
-                    Text(
-                        text = "·",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.textMuted
-                    )
-                    Text(
-                        text = accountDisplayName,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.textSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-
-            // Row 4: Dark rounded pill tags (0xFF0E0D15, 12.dp) for Strategy, Trade Tags, and Partial TP badge
-            val showPartialBadge = status == TradeStatus.RUN && partialExits.isNotEmpty()
-            if (showPartialBadge || trade.strategy.isNotBlank() || tags.isNotEmpty()) {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    if (showPartialBadge) {
-                        val bookedPct = remember(partialExits) {
-                            partialExits.sumOf { it.closedPercent }.coerceIn(0.0, 100.0).roundToInt()
-                        }
-                        val bookedPnl = remember(partialExits) {
-                            partialExits.sumOf { it.realizedPnlDollar }
-                        }
-                        val bookedLabel = remember(bookedPct, bookedPnl, displayCurrency, idrRate, isPrivacyMode, lang) {
-                            trFmt(
-                                lang,
-                                "booked_fmt",
-                                bookedPct,
-                                Formatters.formatUsd(bookedPnl, showSign = true, masked = isPrivacyMode)
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .testTag("trade_card_partial_badge_${trade.id}")
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(colors.profitContainer)
-                                .border(0.7.dp, colors.profit.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
-                                .padding(horizontal = 9.dp, vertical = 5.dp)
-                        ) {
-                            Text(
-                                text = bookedLabel,
-                                style = MonoTypography.Tiny.copy(
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.Bold
-                                ),
-                                color = colors.profit,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                    if (trade.strategy.isNotBlank()) {
-                        BentoDarkTagPill(
-                            text = trade.strategy,
-                            accent = false
-                        )
-                    }
-                    visibleTags.forEach { tag ->
-                        BentoDarkTagPill(
-                            text = "#$tag",
-                            accent = true
-                        )
-                    }
-                    if (tags.size > visibleTags.size) {
-                        BentoDarkTagPill(
-                            text = "+${tags.size - visibleTags.size}",
-                            accent = false
-                        )
-                    }
-                }
-            }
-
-            // Row 5 (RUN Trades): Sleek 1-row MTM / BEP / Close pill buttons
-            if (status == TradeStatus.RUN) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        .padding(top = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    OutlinedButton(
-                        onClick = onLogMtm,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(38.dp)
-                            .testTag("log_mtm_${trade.id}"),
-                        shape = RoundedCornerShape(14.dp),
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                        border = BorderStroke(1.dp, colors.gold.copy(alpha = 0.50f)),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.gold)
+                    // Row 2: Circular directional icon + "Long 5x"/"Spot" + Status | Date & time
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.ShowChart,
-                            contentDescription = "Log Mark-to-Market",
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(Modifier.width(3.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isUpward) colors.profitContainer else colors.lossContainer),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (isUpward) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward,
+                                    contentDescription = directionLabel,
+                                    tint = if (isUpward) colors.profit else colors.loss,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            }
+                            Text(
+                                text = directionLabel,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = colors.textPrimary,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = "·",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.textMuted
+                            )
+                            Text(
+                                text = statusText,
+                                style = MonoTypography.Tiny.copy(fontWeight = FontWeight.Bold),
+                                color = statusTint,
+                                maxLines = 1
+                            )
+                            if (trade.isBreakevenMoved) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(colors.profitContainer)
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = "SL @ BEP",
+                                        style = MonoTypography.Tiny.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                                        color = colors.profit,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+
                         Text(
-                            text = if (mtmUpdates.isEmpty()) str("mtm") else "${str("mtm")} (${mtmUpdates.size})",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            text = openDateText,
+                            style = MonoTypography.Tiny,
+                            color = colors.textSecondary,
                             maxLines = 1
                         )
                     }
-                    OutlinedButton(
-                        onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onMoveSlToBep()
-                        },
-                        enabled = !trade.isBreakevenMoved && trade.entryPrice > 0.0,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(38.dp)
-                            .testTag("move_sl_bep_${trade.id}"),
-                        shape = RoundedCornerShape(14.dp),
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                        border = BorderStroke(
-                            1.dp,
-                            if (trade.isBreakevenMoved) colors.profit.copy(alpha = 0.45f) else colors.border
-                        ),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = colors.profit,
-                            disabledContentColor = colors.profit.copy(alpha = 0.65f)
-                        )
+
+                    // Row 3: Star + "Grade X/10" + Rule Check status (Checked / Some / Not Checked)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Shield,
-                            contentDescription = "Move SL to BEP",
+                            imageVector = Icons.Default.Star,
+                            contentDescription = null,
+                            tint = colors.gold,
                             modifier = Modifier.size(14.dp)
                         )
-                        Spacer(Modifier.width(3.dp))
                         Text(
-                            text = if (trade.isBreakevenMoved) str("bep_done") else str("bep"),
+                            text = gradeText,
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = colors.textPrimary,
                             maxLines = 1
                         )
-                    }
-                    Button(
-                        onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onQuickClose()
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(38.dp)
-                            .testTag("quick_close_${trade.id}"),
-                        shape = RoundedCornerShape(14.dp),
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colors.gold,
-                            contentColor = colors.onAccent
-                        )
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.CheckCircle,
-                            contentDescription = "Quick Close",
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(Modifier.width(3.dp))
                         Text(
-                            text = str("close"),
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            text = "·",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.textMuted
+                        )
+                        Text(
+                            text = ruleCheckText,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = ruleTint,
                             maxLines = 1
                         )
+                        if (accountDisplayName.isNotBlank()) {
+                            Text(
+                                text = "·",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.textMuted
+                            )
+                            Text(
+                                text = accountDisplayName,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+
+                    // Row 4: Dark rounded pill tags (0xFF0E0D15, 12.dp) for Strategy, Trade Tags, and Partial TP badge
+                    val showPartialBadge = status == TradeStatus.RUN && partialExits.isNotEmpty()
+                    if (showPartialBadge || trade.strategy.isNotBlank() || tags.isNotEmpty()) {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            if (showPartialBadge) {
+                                val bookedPct = remember(partialExits) {
+                                    partialExits.sumOf { it.closedPercent }.coerceIn(0.0, 100.0).roundToInt()
+                                }
+                                val bookedPnl = remember(partialExits) {
+                                    partialExits.sumOf { it.realizedPnlDollar }
+                                }
+                                val bookedLabel = remember(bookedPct, bookedPnl, displayCurrency, idrRate, isPrivacyMode, lang) {
+                                    trFmt(
+                                        lang,
+                                        "booked_fmt",
+                                        bookedPct,
+                                        Formatters.formatUsd(bookedPnl, showSign = true, masked = isPrivacyMode)
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .testTag("trade_card_partial_badge_${trade.id}")
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(colors.profitContainer)
+                                        .border(0.7.dp, colors.profit.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                                        .padding(horizontal = 9.dp, vertical = 5.dp)
+                                ) {
+                                    Text(
+                                        text = bookedLabel,
+                                        style = MonoTypography.Tiny.copy(
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        color = colors.profit,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            if (trade.strategy.isNotBlank()) {
+                                BentoDarkTagPill(
+                                    text = trade.strategy,
+                                    accent = false
+                                )
+                            }
+                            visibleTags.forEach { tag ->
+                                BentoDarkTagPill(
+                                    text = "#$tag",
+                                    accent = true
+                                )
+                            }
+                            if (tags.size > visibleTags.size) {
+                                BentoDarkTagPill(
+                                    text = "+${tags.size - visibleTags.size}",
+                                    accent = false
+                                )
+                            }
+                        }
+                    }
+
+                    // Row 5 (RUN Trades): Sleek 1-row MTM / BEP / Close pill buttons
+                    if (status == TradeStatus.RUN) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = onLogMtm,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(38.dp)
+                                    .testTag("log_mtm_${trade.id}"),
+                                shape = RoundedCornerShape(14.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                border = BorderStroke(1.dp, colors.gold.copy(alpha = 0.50f)),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.gold)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.ShowChart,
+                                    contentDescription = "Log Mark-to-Market",
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(Modifier.width(3.dp))
+                                Text(
+                                    text = if (mtmUpdates.isEmpty()) str("mtm") else "${str("mtm")} (${mtmUpdates.size})",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    maxLines = 1
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onMoveSlToBep()
+                                },
+                                enabled = !trade.isBreakevenMoved && trade.entryPrice > 0.0,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(38.dp)
+                                    .testTag("move_sl_bep_${trade.id}"),
+                                shape = RoundedCornerShape(14.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (trade.isBreakevenMoved) colors.profit.copy(alpha = 0.45f) else colors.border
+                                ),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    contentColor = colors.profit,
+                                    disabledContentColor = colors.profit.copy(alpha = 0.65f)
+                                )
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Shield,
+                                    contentDescription = "Move SL to BEP",
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(Modifier.width(3.dp))
+                                Text(
+                                    text = if (trade.isBreakevenMoved) str("bep_done") else str("bep"),
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    maxLines = 1
+                                )
+                            }
+                            Button(
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onQuickClose()
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(38.dp)
+                                    .testTag("quick_close_${trade.id}"),
+                                shape = RoundedCornerShape(14.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = colors.gold,
+                                    contentColor = colors.onAccent
+                                )
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.CheckCircle,
+                                    contentDescription = "Quick Close",
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(Modifier.width(3.dp))
+                                Text(
+                                    text = str("close"),
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    maxLines = 1
+                                )
+                            }
+                        }
                     }
                 }
             }
-        }
         }
     }
 }

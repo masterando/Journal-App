@@ -9,9 +9,11 @@ import com.google.android.gms.tasks.Task
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentSnapshot.ServerTimestampBehavior
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.ListenerRegistration
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -24,6 +26,14 @@ import kotlin.coroutines.resumeWithException
 @Immutable
 data class CloudSyncMetadata(
     val exists: Boolean = false,
+    val updatedAtMillis: Long = 0L,
+    val tradeCount: Int = 0,
+    val deviceName: String = ""
+)
+
+@Immutable
+data class CloudBackupPreview(
+    val payloadJson: String = "",
     val updatedAtMillis: Long = 0L,
     val tradeCount: Int = 0,
     val deviceName: String = ""
@@ -241,6 +251,53 @@ object CloudSyncManager {
             handleFirestoreError(context, e, OperationType.GET, path)
             Result.failure(IllegalStateException(toFriendlyMessage(e, "Failed to download cloud backup.")))
         }
+    }
+
+    fun observeCloudSync(
+        context: Context,
+        uid: String,
+        onRemoteSnapshot: (CloudBackupPreview) -> Unit
+    ): ListenerRegistration {
+        val cleanUid = uid.trim()
+        if (cleanUid.isEmpty()) {
+            return ListenerRegistration { }
+        }
+        val firestore = getFirestoreOrNull(context)
+            ?: return ListenerRegistration { }
+
+        val path = snapshotPath(cleanUid)
+        return firestore
+            .collection(COLLECTION_USERS)
+            .document(cleanUid)
+            .collection(COLLECTION_SYNC_STATE)
+            .document(DOC_LATEST)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    handleFirestoreError(context, error, OperationType.GET, path)
+                    return@addSnapshotListener
+                }
+                if (snapshot == null || !snapshot.exists()) return@addSnapshotListener
+                if (snapshot.metadata.hasPendingWrites()) return@addSnapshotListener
+
+                val data = snapshot.data.orEmpty()
+                val payloadJson = (data["payloadJson"] as? String)?.trim().orEmpty()
+                if (payloadJson.length < 2) return@addSnapshotListener
+
+                val updatedAtMillis = (data["updatedAtMillis"] as? Number)?.toLong()
+                    ?: snapshot.getTimestamp("updatedAt", ServerTimestampBehavior.ESTIMATE)?.toDate()?.time
+                    ?: 0L
+                val tradeCount = (data["tradeCount"] as? Number)?.toInt()?.coerceAtLeast(0) ?: 0
+                val deviceName = (data["deviceName"] as? String)?.trim().orEmpty()
+
+                onRemoteSnapshot(
+                    CloudBackupPreview(
+                        payloadJson = payloadJson,
+                        updatedAtMillis = updatedAtMillis,
+                        tradeCount = tradeCount,
+                        deviceName = deviceName
+                    )
+                )
+            }
     }
 
     private fun handleFirestoreError(

@@ -706,18 +706,12 @@ private fun SettingsMainMenu(
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            // Google Account Profile & Cloud Sync Bento Card
+            // Google Account Profile Card
             SettingsGoogleProfileCard(
                 authUser = authUser,
                 isAuthLoading = isAuthLoading,
-                cloudSyncState = cloudSyncState,
-                autoCloudSyncEnabled = autoCloudSyncEnabled,
-                lastCloudSyncMillis = lastCloudSyncMillis,
                 onSignInWithGoogle = onSignInWithGoogle,
-                onRequestSignOut = onRequestSignOut,
-                onSetAutoCloudSync = onSetAutoCloudSync,
-                onSyncToCloudNow = onSyncToCloudNow,
-                onRequestRestoreCloud = onRequestRestoreCloud
+                onRequestSignOut = onRequestSignOut
             )
 
             // Section 1: Trading & AI
@@ -877,17 +871,10 @@ private fun SettingsMainMenu(
 private fun SettingsGoogleProfileCard(
     authUser: AuthUserState,
     isAuthLoading: Boolean,
-    cloudSyncState: CloudSyncUiState,
-    autoCloudSyncEnabled: Boolean,
-    lastCloudSyncMillis: Long,
     onSignInWithGoogle: () -> Unit,
-    onRequestSignOut: () -> Unit,
-    onSetAutoCloudSync: (Boolean) -> Unit,
-    onSyncToCloudNow: () -> Unit,
-    onRequestRestoreCloud: () -> Unit
+    onRequestSignOut: () -> Unit
 ) {
     val colors = LocalTradingColors.current
-    val haptics = LocalHapticFeedback.current
     TradingCard(
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
         modifier = Modifier.testTag("settings_google_profile_card")
@@ -1016,31 +1003,6 @@ private fun SettingsGoogleProfileCard(
                     }
                 }
             }
-        }
-
-        if (authUser.isSignedIn) {
-            Spacer(Modifier.height(12.dp))
-            HorizontalDivider(thickness = 0.5.dp, color = colors.border.copy(alpha = 0.65f))
-            Spacer(Modifier.height(10.dp))
-
-            CloudSyncControlsBody(
-                cloudSyncState = cloudSyncState,
-                autoCloudSyncEnabled = autoCloudSyncEnabled,
-                lastCloudSyncMillis = lastCloudSyncMillis,
-                onSetAutoCloudSync = { enabled ->
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onSetAutoCloudSync(enabled)
-                },
-                onSyncToCloudNow = {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onSyncToCloudNow()
-                },
-                onRequestRestoreCloud = {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onRequestRestoreCloud()
-                },
-                tagPrefix = "profile"
-            )
         }
     }
 }

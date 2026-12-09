@@ -153,6 +153,7 @@ import com.example.ui.strFmt
 import com.example.ui.tr
 import com.example.ui.components.ChartLightboxDialog
 import com.example.ui.components.ClearFocusOnKeyboardDismiss
+import com.example.ui.components.JournalBrandLogo
 import com.example.ui.components.ManageCapitalDialog
 import com.example.ui.components.clearFocusOnTapOutside
 import com.example.ui.components.MtmUpdateDialog
@@ -295,6 +296,7 @@ private fun TradeLedgerApp(
     val aiCoachStyle by viewModel.aiCoachStyle.collectAsStateWithLifecycle()
     val sessionTimezone by viewModel.sessionTimezone.collectAsStateWithLifecycle()
     val isSyncingAllMtm by viewModel.isSyncingAllMtm.collectAsStateWithLifecycle()
+    val syncingMtmTradeIds by viewModel.syncingMtmTradeIds.collectAsStateWithLifecycle()
     val guardrails by viewModel.guardrails.collectAsStateWithLifecycle()
     val futureFilter by viewModel.futureFilter.collectAsStateWithLifecycle()
     val spotFilter by viewModel.spotFilter.collectAsStateWithLifecycle()
@@ -707,6 +709,8 @@ private fun TradeLedgerApp(
                                     viewModel.saveTrade(trade.copy(afterScreenshotPath = path))
                                 },
                                 isSyncingAllMtm = isSyncingAllMtm,
+                                syncingMtmTradeIds = syncingMtmTradeIds,
+                                onSyncLiveMtm = viewModel::syncLiveMtmForTrade,
                                 onSyncAllOpenMtm = { viewModel.syncAllOpenTradesMtm(MarketType.FUTURE) },
                                 isEntryLocked = isFutureEntryLocked,
                                 selectedTradeId = selectedTradeId,
@@ -754,6 +758,8 @@ private fun TradeLedgerApp(
                                     viewModel.saveTrade(trade.copy(afterScreenshotPath = path))
                                 },
                                 isSyncingAllMtm = isSyncingAllMtm,
+                                syncingMtmTradeIds = syncingMtmTradeIds,
+                                onSyncLiveMtm = viewModel::syncLiveMtmForTrade,
                                 onSyncAllOpenMtm = { viewModel.syncAllOpenTradesMtm(MarketType.SPOT) },
                                 isEntryLocked = isSpotEntryLocked,
                                 selectedTradeId = selectedTradeId,
@@ -1055,11 +1061,11 @@ private fun TradeLedgerApp(
             )
         }
 
-        // Full-Screen ScalpTrade In-App Overlay triggered from Floating Navigation Dock
+        // Centered Floating Stealth-Black ScalpTrade Modal triggered from Floating Navigation Dock
         AnimatedVisibility(
             visible = showQuickTradeEntry,
-            enter = slideInHorizontally(animationSpec = tween(160)) { it / 4 } + fadeIn(tween(140)),
-            exit = slideOutHorizontally(animationSpec = tween(140)) { it / 4 } + fadeOut(tween(120)),
+            enter = scaleIn(initialScale = 0.96f, animationSpec = tween(160)) + fadeIn(tween(150)),
+            exit = fadeOut(tween(120)),
             modifier = Modifier.fillMaxSize()
         ) {
             QuickTradeEntryDialog(
@@ -1069,6 +1075,7 @@ private fun TradeLedgerApp(
                 scalpLeverage = scalpLeverage,
                 scalpChecklistItems = scalpChecklistItems,
                 guardrails = guardrails,
+                trades = trades,
                 onSave = { trade ->
                     viewModel.saveQuickTrade(trade)
                     showQuickTradeEntry = false
@@ -1679,11 +1686,9 @@ private fun AppLockOverlay(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Image(
-                    painter = painterResource(id = R.drawable.ic_app_logo),
-                    contentDescription = stringResource(R.string.app_name),
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.size(64.dp)
+                JournalBrandLogo(
+                    size = 64.dp,
+                    contentDescription = stringResource(R.string.app_name)
                 )
 
                 Surface(
@@ -1874,11 +1879,9 @@ private fun FloatingTopBarPill(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
                 ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.ic_app_logo),
-                        contentDescription = stringResource(R.string.app_name),
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.size(36.dp)
+                    JournalBrandLogo(
+                        size = 36.dp,
+                        contentDescription = stringResource(R.string.app_name)
                     )
                     Spacer(Modifier.width(10.dp))
                     Column(

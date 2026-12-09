@@ -127,7 +127,8 @@ fun QuickCloseTradeDialog(
             entryPrice = trade.entryPrice,
             stopLossPrice = trade.stopLossPrice,
             takeProfitPrice = trade.takeProfitPrice,
-            leverage = trade.leverage
+            leverage = trade.leverage,
+            isBreakevenMoved = trade.isBreakevenMoved
         )
     }
 

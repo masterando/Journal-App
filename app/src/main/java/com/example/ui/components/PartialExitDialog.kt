@@ -46,6 +46,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -110,11 +112,11 @@ fun PartialExitDialog(
             entryPrice = trade.entryPrice,
             stopLossPrice = trade.stopLossPrice,
             takeProfitPrice = trade.takeProfitPrice,
-            leverage = trade.leverage
+            leverage = trade.leverage,
+            isBreakevenMoved = trade.isBreakevenMoved
         )
     }
 
-    val labelPresets = remember { listOf("TP1", "TP2", "Runner", "Trim") }
     val defaultLabel = remember(existingPartials.size) {
         when (existingPartials.size) {
             0 -> "TP1"
@@ -293,30 +295,45 @@ fun PartialExitDialog(
                         .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    // Label Presets
-                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text(
-                            text = if (id) "Label Target" else "Target Label",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                            color = colors.textSecondary
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            labelPresets.forEach { preset ->
-                                FilterPill(
-                                    label = preset,
-                                    selected = selectedLabel == preset,
-                                    onClick = { selectedLabel = preset },
-                                    compact = true,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("partial_label_${preset.lowercase()}")
-                                )
-                            }
-                        }
-                    }
+                    // Custom Target Label
+                    OutlinedTextField(
+                        value = selectedLabel,
+                        onValueChange = { selectedLabel = it },
+                        label = {
+                            Text(
+                                text = if (id) "Label Target" else "Target Label",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        placeholder = {
+                            Text(
+                                text = if (id) "mis. TP1, Scalp Exit" else "e.g. TP1, Scalp Exit",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = colors.textPrimary.copy(alpha = 0.85f),
+                            unfocusedBorderColor = colors.border.copy(alpha = 0.65f),
+                            focusedContainerColor = colors.surfaceElevated,
+                            unfocusedContainerColor = colors.surfaceElevated,
+                            focusedTextColor = colors.textPrimary,
+                            unfocusedTextColor = colors.textPrimary,
+                            focusedLabelColor = colors.textSecondary,
+                            unfocusedLabelColor = colors.textSecondary,
+                            focusedPlaceholderColor = colors.textMuted,
+                            unfocusedPlaceholderColor = colors.textMuted,
+                            cursorColor = colors.textPrimary
+                        ),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("partial_label_input")
+                    )
 
                     // Size Presets + Custom %
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -710,7 +727,7 @@ fun PartialExitDialog(
                             )
                             val entity = PartialExitEntity(
                                 tradeId = trade.id,
-                                label = selectedLabel,
+                                label = selectedLabel.trim().ifBlank { defaultLabel },
                                 closedPercent = clampedPct,
                                 exitPrice = parsedExitPrice,
                                 feeDollar = parsedFee,

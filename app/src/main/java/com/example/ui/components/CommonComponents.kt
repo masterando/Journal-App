@@ -11,6 +11,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -74,11 +75,16 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -916,4 +922,70 @@ fun BentoSelectorField(
     }
 }
 
+@Composable
+fun JournalBrandLogo(
+    size: Dp = 36.dp,
+    cornerRadius: Dp = if (size <= 44.dp) 12.dp else (size * 0.28f),
+    contentDescription: String? = null,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier.size(size),
+        shape = RoundedCornerShape(cornerRadius),
+        color = Color(0xFF18181D),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp
+    ) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(
+                    if (contentDescription != null) {
+                        Modifier.semantics { this.contentDescription = contentDescription }
+                    } else {
+                        Modifier
+                    }
+                )
+        ) {
+            val w = this.size.width
+            val h = this.size.height
+            val candleColor = Color(0xFFF4F4F5)
+            val wickStroke = (w * 0.052f).coerceAtLeast(1.8.dp.toPx())
+            val bodyWidth = w * 0.21f
+            val bodyCorner = CornerRadius(w * 0.055f, w * 0.055f)
 
+            // Left candlestick: shorter & lower, chunky rounded solid white body + flat-ended vertical wick
+            val leftX = w * 0.34f
+            drawLine(
+                color = candleColor,
+                start = Offset(leftX, h * 0.305f),
+                end = Offset(leftX, h * 0.785f),
+                strokeWidth = wickStroke,
+                cap = StrokeCap.Butt
+            )
+            drawRoundRect(
+                color = candleColor,
+                topLeft = Offset(leftX - bodyWidth / 2f, h * 0.402f),
+                size = Size(bodyWidth, h * 0.288f),
+                cornerRadius = bodyCorner
+            )
+
+            // Right candlestick: taller & extending higher/slightly lower, chunky rounded solid white body + flat-ended vertical wick
+            val rightX = w * 0.66f
+            drawLine(
+                color = candleColor,
+                start = Offset(rightX, h * 0.163f),
+                end = Offset(rightX, h * 0.835f),
+                strokeWidth = wickStroke,
+                cap = StrokeCap.Butt
+            )
+            drawRoundRect(
+                color = candleColor,
+                topLeft = Offset(rightX - bodyWidth / 2f, h * 0.255f),
+                size = Size(bodyWidth, h * 0.487f),
+                cornerRadius = bodyCorner
+            )
+        }
+    }
+}
