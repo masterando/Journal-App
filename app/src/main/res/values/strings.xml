@@ -27,9 +27,9 @@
     <string name="cd_add_tag">Add custom tag</string>
     <string name="cd_quick_trade_entry">Open ScalpTrade</string>
     <string name="quick_trade_title">ScalpTrade</string>
-    <string name="quick_trade_pair_label">Asset Pair *</string>
-    <string name="quick_trade_entry_label">Entry Price *</string>
-    <string name="scalp_sl_label">Stop Loss *</string>
+    <string name="quick_trade_pair_label">Asset Pair</string>
+    <string name="quick_trade_entry_label">Entry Price</string>
+    <string name="scalp_sl_label">Stop Loss</string>
     <string name="scalp_tp_label">Take Profit</string>
     <string name="scalp_log_action">Log Scalp</string>
     <string name="quick_trade_log_action">Log Scalp</string>

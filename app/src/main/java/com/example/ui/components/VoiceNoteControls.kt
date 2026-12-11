@@ -69,7 +69,8 @@ fun VoiceNoteRecorderSection(
     onToggleRecord: () -> Unit,
     onCancelRecord: () -> Unit,
     onDismissError: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    headerTitle: String? = null
 ) {
     val colors = LocalTradingColors.current
     val lang = LocalAppLanguage.current
@@ -112,8 +113,10 @@ fun VoiceNoteRecorderSection(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = if (id) "Alasan / Konfluensi" else "Reason / Confluence",
-                style = MaterialTheme.typography.labelMedium,
+                text = headerTitle ?: if (id) "Alasan / Konfluensi" else "Reason / Confluence",
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = FontWeight.Medium
+                ),
                 color = colors.textSecondary,
                 modifier = Modifier.weight(1f)
             )

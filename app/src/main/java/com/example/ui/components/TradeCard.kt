@@ -2,8 +2,12 @@ package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -12,14 +16,12 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,20 +29,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.filled.ShowChart
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Icon
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -49,11 +43,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.MarketType
@@ -67,16 +67,44 @@ import com.example.domain.RiskCalculator
 import com.example.ui.Formatters
 import com.example.ui.LocalAppLanguage
 import com.example.ui.LocalPrivacyMode
-import com.example.ui.formatAccountDisplayName
+import com.example.ui.isIndonesian
 import com.example.ui.ruleCheckLabel
 import com.example.ui.str
-import com.example.ui.strFmt
-import com.example.ui.theme.LocalTradingColors
 import com.example.ui.theme.MonoTypography
 import com.example.ui.tr
 import com.example.ui.trFmt
 import com.example.ui.tradeStatusLabel
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.roundToInt
+
+private val CardObsidianFill = Color(0xFF111115)
+private val CardClosedBorder = Color.White.copy(alpha = 0.08f)
+private val CardDividerColor = Color.White.copy(alpha = 0.06f)
+private val CardPairText = Color(0xFFF4F4F5)
+private val CardOffWhiteValue = Color(0xFFE4E4E7)
+private val CardSecondaryMuted = Color(0xFFA1A1AA)
+private val CardLabelMuted = Color(0xFF71717A)
+private val CardDotSeparator = Color(0xFF52525B)
+private val CardTagPillBg = Color(0xFF1B1B20)
+private val CardActionDarkBg = Color(0xFF18181D)
+private val CardActionDarkBorder = Color.White.copy(alpha = 0.12f)
+private val CardClosePillBg = Color(0xFFF4F4F5)
+private val CardClosePillText = Color(0xFF09090B)
+
+private val CardEmeraldBg = Color(0xFF102820)
+private val CardEmeraldText = Color(0xFF10B981)
+private val CardCrimsonBg = Color(0xFF2D151B)
+private val CardRoseText = Color(0xFFF43F5E)
+private val CardAmberBg = Color(0xFF2B2212)
+private val CardAmberText = Color(0xFFF59E0B)
+private val CardNeutralPillBg = Color(0xFF1C1C22)
+
+private val cardFooterDateFmt = object : ThreadLocal<SimpleDateFormat>() {
+    override fun initialValue(): SimpleDateFormat =
+        SimpleDateFormat("MMM d, HH:mm", Locale.US)
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -90,11 +118,12 @@ fun ExpandableTradeCard(
     onMoveSlToBep: () -> Unit,
     onQuickClose: () -> Unit,
     onLogMtm: () -> Unit,
+    onPartialExit: () -> Unit = {},
+    isSyncingMtm: Boolean = false,
     isCompact: Boolean = false,
     cardIndex: Int = 0,
     modifier: Modifier = Modifier
 ) {
-    val colors = LocalTradingColors.current
     val haptics = LocalHapticFeedback.current
 
     val marketType = remember(trade.id, trade.marketType) { MarketType.fromString(trade.marketType) }
@@ -105,18 +134,6 @@ fun ExpandableTradeCard(
     val visibleTags = remember(tags) { tags.take(4) }
     val latestMtm = precomputedLatestMtm ?: remember(trade.id, mtmUpdates) {
         mtmUpdates.maxWithOrNull(compareBy<MtmUpdateEntity> { it.timestampMillis }.thenBy { it.id })
-    }
-
-    val pnlColor = when {
-        status == TradeStatus.RUN && latestMtm != null -> when {
-            latestMtm.unrealizedPnlDollar > 0.0 -> colors.profit
-            latestMtm.unrealizedPnlDollar < 0.0 -> colors.loss
-            else -> colors.gold
-        }
-        status == TradeStatus.RUN -> colors.gold
-        trade.pnlDollar > 0 -> colors.profit
-        trade.pnlDollar < 0 -> colors.loss
-        else -> colors.textSecondary
     }
 
     val calc = remember(
@@ -149,17 +166,25 @@ fun ExpandableTradeCard(
         }
     }
 
-    val openDateText = remember(trade.id, trade.openTimeMillis) {
-        Formatters.formatDateTime(trade.openTimeMillis)
+    val pnlColor = when {
+        status == TradeStatus.RUN && latestMtm != null -> when {
+            latestMtm.unrealizedPnlDollar > 0.0 -> CardEmeraldText
+            latestMtm.unrealizedPnlDollar < 0.0 -> CardRoseText
+            else -> CardAmberText
+        }
+        status == TradeStatus.RUN -> CardAmberText
+        trade.pnlDollar > 0.0 -> CardEmeraldText
+        trade.pnlDollar < 0.0 -> CardRoseText
+        else -> CardSecondaryMuted
     }
+
     val displayCurrency = Formatters.displayCurrency
     val idrRate = Formatters.idrRate
     val isPrivacyMode = LocalPrivacyMode.current
     val lang = LocalAppLanguage.current
+
     val primaryMetric = remember(
         trade.id,
-        trade.tags,
-        trade.openTimeMillis,
         trade.pnlDollar,
         trade.status,
         latestMtm,
@@ -175,79 +200,8 @@ fun ExpandableTradeCard(
             else -> Formatters.formatUsd(trade.pnlDollar, showSign = true, masked = isPrivacyMode)
         }
     }
-    val subMetric = remember(
-        trade.id,
-        trade.tags,
-        trade.openTimeMillis,
-        trade.pnlDollar,
-        trade.status,
-        trade.pnlRMultiple,
-        trade.pnlPercent,
-        latestMtm,
-        displayCurrency,
-        isPrivacyMode,
-        calc,
-        lang
-    ) {
-        when {
-            status == TradeStatus.RUN && latestMtm != null -> {
-                val unit = if (marketType == MarketType.FUTURE) {
-                    Formatters.formatR(latestMtm.unrealizedPnlR)
-                } else {
-                    Formatters.formatPercent(latestMtm.unrealizedPnlPercent, showSign = true)
-                }
-                trFmt(lang, "mtm_unit_fmt", unit)
-            }
-            status == TradeStatus.RUN && (calc?.riskRewardRatio ?: 0.0) > 0 ->
-                trFmt(lang, "target_rr_fmt", calc!!.riskRewardRatio)
-            marketType == MarketType.FUTURE -> Formatters.formatR(trade.pnlRMultiple)
-            else -> Formatters.formatPercent(trade.pnlPercent, showSign = true)
-        }
-    }
 
-    val statusTint = when (status) {
-        TradeStatus.RUN -> colors.gold
-        TradeStatus.TP -> colors.profit
-        TradeStatus.SL -> colors.loss
-        TradeStatus.BEP -> colors.textSecondary
-        TradeStatus.CLOSE -> when {
-            trade.pnlDollar > 0.0 -> colors.profit
-            trade.pnlDollar < 0.0 -> colors.loss
-            else -> colors.textSecondary
-        }
-    }
-
-    val isUpward = marketType == MarketType.SPOT || side == TradeSide.LONG
-    val directionLabel = remember(trade.id, marketType, side, trade.leverage) {
-        when {
-            marketType == MarketType.SPOT -> "Spot"
-            side == TradeSide.LONG && trade.leverage > 1.0 -> "Long ${trade.leverage.toInt()}x"
-            side == TradeSide.LONG -> "Long"
-            trade.leverage > 1.0 -> "Short ${trade.leverage.toInt()}x"
-            else -> "Short"
-        }
-    }
-    val statusText = remember(status, lang) { tradeStatusLabel(lang, status) }
-    val gradeText = remember(trade.id, trade.grade, lang) { trFmt(lang, "grade_fmt", trade.grade) }
-    val ruleCheckText = remember(ruleCheck, lang) { ruleCheckLabel(lang, ruleCheck) }
-    val accountDisplayName = remember(accountName, lang) { formatAccountDisplayName(lang, accountName) }
-
-    val ruleTint = when (ruleCheck) {
-        RuleCheckStatus.FULL -> colors.profit
-        RuleCheckStatus.PARTIAL -> colors.warning
-        RuleCheckStatus.NOT_CHECKED -> colors.loss
-    }
-
-    val compactDirectionLabel = remember(trade.id, marketType, side, trade.leverage) {
-        when {
-            marketType == MarketType.SPOT -> "SPOT"
-            side == TradeSide.LONG && trade.leverage > 1.0 -> "LONG ${trade.leverage.toInt()}x"
-            side == TradeSide.LONG -> "LONG"
-            trade.leverage > 1.0 -> "SHORT ${trade.leverage.toInt()}x"
-            else -> "SHORT"
-        }
-    }
-    val compactSecondaryMetric = remember(
+    val secondaryMetric = remember(
         trade.id,
         trade.status,
         trade.pnlRMultiple,
@@ -264,40 +218,79 @@ fun ExpandableTradeCard(
                     Formatters.formatPercent(latestMtm.unrealizedPnlPercent, showSign = true)
                 }
             }
-            status == TradeStatus.RUN && (calc?.riskRewardRatio ?: 0.0) > 0 ->
-                String.format(java.util.Locale.US, "1:%.2fR", calc!!.riskRewardRatio)
+            status == TradeStatus.RUN && (calc?.riskRewardRatio ?: 0.0) > 0.0 ->
+                String.format(Locale.US, "1:%.2fR", calc!!.riskRewardRatio)
             marketType == MarketType.FUTURE -> Formatters.formatR(trade.pnlRMultiple)
             else -> Formatters.formatPercent(trade.pnlPercent, showSign = true)
         }
     }
 
+    val isUpward = marketType == MarketType.SPOT || side == TradeSide.LONG
+    val directionPillLabel = remember(trade.id, marketType, side, trade.leverage) {
+        when {
+            marketType == MarketType.SPOT -> "SPOT"
+            side == TradeSide.LONG && trade.leverage > 1.0 -> "LONG ${trade.leverage.toInt()}x"
+            side == TradeSide.LONG -> "LONG"
+            trade.leverage > 1.0 -> "SHORT ${trade.leverage.toInt()}x"
+            else -> "SHORT"
+        }
+    }
+    val directionPillBg = if (isUpward) CardEmeraldBg else CardCrimsonBg
+    val directionPillText = if (isUpward) CardEmeraldText else CardRoseText
+
+    val statusText = remember(status, lang) { tradeStatusLabel(lang, status) }
+    val (statusPillBg, statusPillText) = when (status) {
+        TradeStatus.RUN -> CardAmberBg to CardAmberText
+        TradeStatus.TP -> CardEmeraldBg to CardEmeraldText
+        TradeStatus.SL -> CardCrimsonBg to CardRoseText
+        TradeStatus.BEP -> CardEmeraldBg to CardEmeraldText
+        TradeStatus.CLOSE -> when {
+            trade.pnlDollar > 0.0 -> CardEmeraldBg to CardEmeraldText
+            trade.pnlDollar < 0.0 -> CardCrimsonBg to CardRoseText
+            else -> CardNeutralPillBg to CardSecondaryMuted
+        }
+    }
+
+    val ruleCheckText = remember(ruleCheck, lang) { ruleCheckLabel(lang, ruleCheck) }
+    val ruleTint = when (ruleCheck) {
+        RuleCheckStatus.FULL -> CardEmeraldText
+        RuleCheckStatus.PARTIAL -> CardAmberText
+        RuleCheckStatus.NOT_CHECKED -> CardRoseText
+    }
+
+    val footerDateText = remember(trade.id, trade.openTimeMillis) {
+        cardFooterDateFmt.get()!!.format(Date(trade.openTimeMillis))
+    }
+
+    val borderColor = if (status == TradeStatus.RUN) {
+        val pulseTransition = rememberInfiniteTransition(label = "run_card_border_pulse")
+        val pulseProgress by pulseTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1800, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "run_border_alpha"
+        )
+        lerp(
+            Color.White.copy(alpha = 0.14f),
+            CardAmberText.copy(alpha = 0.42f),
+            pulseProgress
+        )
+    } else {
+        CardClosedBorder
+    }
+
     val staggerDelay = if (cardIndex < 8) cardIndex * 16 else 0
-    val cardCorner by animateDpAsState(
-        targetValue = if (isCompact) 16.dp else 24.dp,
-        animationSpec = tween(200),
-        label = "card_corner"
-    )
-    val horizontalPadding by animateDpAsState(
-        targetValue = if (isCompact) 14.dp else 18.dp,
-        animationSpec = tween(180),
-        label = "card_hpad"
-    )
-    val verticalPadding by animateDpAsState(
-        targetValue = if (isCompact) 10.dp else 18.dp,
-        animationSpec = tween(180),
-        label = "card_vpad"
-    )
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .testTag("trade_card_${trade.id}"),
-        shape = RoundedCornerShape(cardCorner),
-        color = colors.surface,
-        border = BorderStroke(
-            width = 0.8.dp,
-            color = if (status == TradeStatus.RUN) colors.gold.copy(alpha = 0.42f) else colors.border
-        )
+        shape = RoundedCornerShape(18.dp),
+        color = CardObsidianFill,
+        border = BorderStroke(width = 1.dp, color = borderColor)
     ) {
         Column(
             modifier = Modifier
@@ -309,461 +302,432 @@ fun ExpandableTradeCard(
                     )
                 )
                 .clickable(onClick = onClick)
-                .padding(horizontal = horizontalPadding, vertical = verticalPadding)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Top Row (Always Visible): Pair + #tradeNumber on the left | Primary PnL (+ subMetric in normal mode) on the right
+            // Row 1 — Pair & PnL Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 10.dp),
-                verticalAlignment = if (isCompact) Alignment.CenterVertically else Alignment.Top
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(if (isCompact) 5.dp else 6.dp),
-                    modifier = Modifier.weight(1f)
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
                         text = trade.pair.ifBlank { "PAIR" },
-                        style = if (isCompact) {
-                            MaterialTheme.typography.titleMedium.copy(
-                                fontSize = 15.5.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        } else {
-                            MaterialTheme.typography.titleLarge.copy(
-                                fontSize = 20.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        },
-                        color = colors.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    Text(
-                        text = "#${trade.tradeNumber}",
-                        style = MonoTypography.Tiny.copy(
-                            fontSize = if (isCompact) 10.5.sp else 11.sp,
-                            fontWeight = FontWeight.Normal
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = 17.5.sp,
+                            fontWeight = FontWeight.Bold
                         ),
-                        color = colors.textMuted.copy(alpha = 0.65f),
-                        maxLines = 1
+                        color = CardPairText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(directionPillBg)
+                                .padding(horizontal = 7.dp, vertical = 2.5.dp)
+                        ) {
+                            Text(
+                                text = directionPillLabel,
+                                style = MonoTypography.Tiny.copy(
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = directionPillText,
+                                maxLines = 1
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(statusPillBg)
+                                .padding(horizontal = 7.dp, vertical = 2.5.dp)
+                        ) {
+                            Text(
+                                text = statusText,
+                                style = MonoTypography.Tiny.copy(
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = statusPillText,
+                                maxLines = 1
+                            )
+                        }
+                    }
                 }
 
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
                         text = primaryMetric,
                         style = MonoTypography.Medium.copy(
-                            fontSize = if (isCompact) 14.5.sp else 16.sp,
-                            fontWeight = FontWeight.Bold
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum"
                         ),
                         color = pnlColor,
                         maxLines = 1
                     )
-                    AnimatedVisibility(
-                        visible = !isCompact,
-                        enter = fadeIn(tween(150, delayMillis = staggerDelay)) + expandVertically(tween(180, delayMillis = staggerDelay)),
-                        exit = fadeOut(tween(100)) + shrinkVertically(tween(150))
-                    ) {
-                        Text(
-                            text = subMetric,
-                            style = MonoTypography.Tiny,
-                            color = pnlColor.copy(alpha = 0.80f),
-                            maxLines = 1
-                        )
-                    }
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = secondaryMetric,
+                        style = MonoTypography.Small.copy(
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = CardSecondaryMuted,
+                        maxLines = 1
+                    )
                 }
             }
 
-            // Compact Line 2: LONG/SHORT + leverage + status badge + quick BEP/Close micro-pills (if RUN) | ±X.XXR (or %)
+            // Row 2 — Collapsible Metadata Block (Hidden cleanly in Compact Mode)
             AnimatedVisibility(
-                visible = isCompact,
+                visible = !isCompact,
                 enter = fadeIn(tween(150, delayMillis = staggerDelay)) + expandVertically(tween(180, delayMillis = staggerDelay)),
                 exit = fadeOut(tween(100)) + shrinkVertically(tween(150))
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = compactDirectionLabel,
-                            style = MonoTypography.Tiny.copy(
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = if (isUpward) colors.profit else colors.loss,
-                            maxLines = 1
-                        )
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(statusTint.copy(alpha = 0.14f))
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                        ) {
-                            Text(
-                                text = statusText,
-                                style = MonoTypography.Tiny.copy(
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold
-                                ),
-                                color = statusTint,
-                                maxLines = 1
-                            )
-                        }
-                        if (status == TradeStatus.RUN) {
-                            val canMoveBep = !trade.isBreakevenMoved && trade.entryPrice > 0.0
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(
-                                        if (trade.isBreakevenMoved) colors.profitContainer else colors.surfaceElevated
-                                    )
-                                    .border(
-                                        width = 0.7.dp,
-                                        color = if (trade.isBreakevenMoved) colors.profit.copy(alpha = 0.45f) else colors.border,
-                                        shape = RoundedCornerShape(6.dp)
-                                    )
-                                    .clickable(enabled = canMoveBep) {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onMoveSlToBep()
-                                    }
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
-                                    .testTag("move_sl_bep_${trade.id}")
-                            ) {
-                                Text(
-                                    text = if (trade.isBreakevenMoved) str("bep_done") else str("bep"),
-                                    style = MonoTypography.Tiny.copy(
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold
-                                    ),
-                                    color = if (canMoveBep || trade.isBreakevenMoved) colors.profit else colors.textMuted,
-                                    maxLines = 1
-                                )
+                    // Price Line: Entry · Mark/Exit · TP
+                    val entryText = if (trade.entryPrice > 0.0) Formatters.formatPrice(trade.entryPrice) else "—"
+                    val midLabel = if (status == TradeStatus.RUN) "Mark" else "Exit"
+                    val midValue = if (status == TradeStatus.RUN) {
+                        if ((latestMtm?.markPrice ?: 0.0) > 0.0) Formatters.formatPrice(latestMtm!!.markPrice) else "—"
+                    } else {
+                        if (trade.exitPrice > 0.0) Formatters.formatPrice(trade.exitPrice) else "—"
+                    }
+                    val tpText = if (trade.takeProfitPrice > 0.0) Formatters.formatPrice(trade.takeProfitPrice) else "—"
+
+                    val priceLine = remember(entryText, midLabel, midValue, tpText) {
+                        buildAnnotatedString {
+                            withStyle(SpanStyle(color = CardLabelMuted, fontWeight = FontWeight.Normal)) {
+                                append("Entry ")
                             }
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(colors.gold)
-                                    .clickable {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onQuickClose()
-                                    }
-                                    .padding(horizontal = 7.dp, vertical = 2.dp)
-                                    .testTag("quick_close_${trade.id}")
-                            ) {
-                                Text(
-                                    text = str("close"),
-                                    style = MonoTypography.Tiny.copy(
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold
-                                    ),
-                                    color = colors.onAccent,
-                                    maxLines = 1
-                                )
+                            withStyle(SpanStyle(color = CardOffWhiteValue, fontWeight = FontWeight.Medium)) {
+                                append(entryText)
+                            }
+                            withStyle(SpanStyle(color = CardDotSeparator)) {
+                                append("  ·  ")
+                            }
+                            withStyle(SpanStyle(color = CardLabelMuted, fontWeight = FontWeight.Normal)) {
+                                append("$midLabel ")
+                            }
+                            withStyle(SpanStyle(color = CardOffWhiteValue, fontWeight = FontWeight.Medium)) {
+                                append(midValue)
+                            }
+                            withStyle(SpanStyle(color = CardDotSeparator)) {
+                                append("  ·  ")
+                            }
+                            withStyle(SpanStyle(color = CardLabelMuted, fontWeight = FontWeight.Normal)) {
+                                append("TP ")
+                            }
+                            withStyle(SpanStyle(color = CardOffWhiteValue, fontWeight = FontWeight.Medium)) {
+                                append(tpText)
                             }
                         }
                     }
 
                     Text(
-                        text = compactSecondaryMetric,
-                        style = MonoTypography.Tiny.copy(
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold
+                        text = priceLine,
+                        style = MonoTypography.Small.copy(
+                            fontSize = 12.5.sp,
+                            fontFeatureSettings = "tnum"
                         ),
-                        color = pnlColor.copy(alpha = 0.85f),
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
+
+                    // Strategy · Rule · Tags Line
+                    val showPartialBadge = status == TradeStatus.RUN && partialExits.isNotEmpty()
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (trade.strategy.isNotBlank()) {
+                            Text(
+                                text = trade.strategy.trim(),
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                color = CardSecondaryMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.align(Alignment.CenterVertically)
+                            )
+                            Text(
+                                text = "·",
+                                style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
+                                color = CardDotSeparator,
+                                modifier = Modifier.align(Alignment.CenterVertically)
+                            )
+                        }
+
+                        Text(
+                            text = ruleCheckText,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = ruleTint,
+                            maxLines = 1,
+                            modifier = Modifier.align(Alignment.CenterVertically)
+                        )
+
+                        if (showPartialBadge || visibleTags.isNotEmpty()) {
+                            Text(
+                                text = "·",
+                                style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
+                                color = CardDotSeparator,
+                                modifier = Modifier.align(Alignment.CenterVertically)
+                            )
+                        }
+
+                        if (showPartialBadge) {
+                            val bookedPct = remember(partialExits) {
+                                partialExits.sumOf { it.closedPercent }.coerceIn(0.0, 100.0).roundToInt()
+                            }
+                            val bookedPnl = remember(partialExits) {
+                                partialExits.sumOf { it.realizedPnlDollar }
+                            }
+                            val bookedLabel = remember(bookedPct, bookedPnl, displayCurrency, idrRate, isPrivacyMode, lang) {
+                                trFmt(
+                                    lang,
+                                    "booked_fmt",
+                                    bookedPct,
+                                    Formatters.formatUsd(bookedPnl, showSign = true, masked = isPrivacyMode)
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.CenterVertically)
+                                    .testTag("trade_card_partial_badge_${trade.id}")
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(CardEmeraldBg)
+                                    .padding(horizontal = 7.dp, vertical = 2.5.dp)
+                            ) {
+                                Text(
+                                    text = bookedLabel,
+                                    style = MonoTypography.Tiny.copy(
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    color = CardEmeraldText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        visibleTags.forEach { tag ->
+                            ObsidianTagPill(
+                                text = if (tag.startsWith("#")) tag else "#$tag",
+                                modifier = Modifier.align(Alignment.CenterVertically)
+                            )
+                        }
+                        if (tags.size > visibleTags.size) {
+                            ObsidianTagPill(
+                                text = "+${tags.size - visibleTags.size}",
+                                modifier = Modifier.align(Alignment.CenterVertically)
+                            )
+                        }
+                    }
                 }
             }
 
-            // Collapsible Normal Mode Details: Directional/Date, Grade/Rule/Account, Strategy/Partial/Tags, and RUN Actions
-            AnimatedVisibility(
-                visible = !isCompact,
-                enter = fadeIn(tween(150, delayMillis = staggerDelay)) + expandVertically(tween(200, delayMillis = staggerDelay)),
-                exit = fadeOut(tween(100, delayMillis = staggerDelay)) + shrinkVertically(tween(170, delayMillis = staggerDelay))
+            // Row 3 — Clean Bottom Footer with Hairline Divider & Right-Aligned Action Pills
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                HorizontalDivider(thickness = 1.dp, color = CardDividerColor)
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Row 2: Circular directional icon + "Long 5x"/"Spot" + Status | Date & time
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(7.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(22.dp)
-                                    .clip(CircleShape)
-                                    .background(if (isUpward) colors.profitContainer else colors.lossContainer),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = if (isUpward) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward,
-                                    contentDescription = directionLabel,
-                                    tint = if (isUpward) colors.profit else colors.loss,
-                                    modifier = Modifier.size(13.dp)
-                                )
-                            }
-                            Text(
-                                text = directionLabel,
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = colors.textPrimary,
-                                maxLines = 1
-                            )
-                            Text(
-                                text = "·",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.textMuted
-                            )
-                            Text(
-                                text = statusText,
-                                style = MonoTypography.Tiny.copy(fontWeight = FontWeight.Bold),
-                                color = statusTint,
-                                maxLines = 1
-                            )
-                            if (trade.isBreakevenMoved) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(colors.profitContainer)
-                                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                                ) {
-                                    Text(
-                                        text = "SL @ BEP",
-                                        style = MonoTypography.Tiny.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                                        color = colors.profit,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-                        }
+                    Text(
+                        text = footerDateText,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Normal,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = CardLabelMuted,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .padding(end = 6.dp)
+                    )
 
-                        Text(
-                            text = openDateText,
-                            style = MonoTypography.Tiny,
-                            color = colors.textSecondary,
-                            maxLines = 1
-                        )
-                    }
-
-                    // Row 3: Star + "Grade X/10" + Rule Check status (Checked / Some / Not Checked)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Star,
-                            contentDescription = null,
-                            tint = colors.gold,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Text(
-                            text = gradeText,
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = colors.textPrimary,
-                            maxLines = 1
-                        )
-                        Text(
-                            text = "·",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.textMuted
-                        )
-                        Text(
-                            text = ruleCheckText,
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = ruleTint,
-                            maxLines = 1
-                        )
-                        if (accountDisplayName.isNotBlank()) {
-                            Text(
-                                text = "·",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.textMuted
-                            )
-                            Text(
-                                text = accountDisplayName,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.textSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-
-                    // Row 4: Dark rounded pill tags (0xFF0E0D15, 12.dp) for Strategy, Trade Tags, and Partial TP badge
-                    val showPartialBadge = status == TradeStatus.RUN && partialExits.isNotEmpty()
-                    if (showPartialBadge || trade.strategy.isNotBlank() || tags.isNotEmpty()) {
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            if (showPartialBadge) {
-                                val bookedPct = remember(partialExits) {
-                                    partialExits.sumOf { it.closedPercent }.coerceIn(0.0, 100.0).roundToInt()
-                                }
-                                val bookedPnl = remember(partialExits) {
-                                    partialExits.sumOf { it.realizedPnlDollar }
-                                }
-                                val bookedLabel = remember(bookedPct, bookedPnl, displayCurrency, idrRate, isPrivacyMode, lang) {
-                                    trFmt(
-                                        lang,
-                                        "booked_fmt",
-                                        bookedPct,
-                                        Formatters.formatUsd(bookedPnl, showSign = true, masked = isPrivacyMode)
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .testTag("trade_card_partial_badge_${trade.id}")
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(colors.profitContainer)
-                                        .border(0.7.dp, colors.profit.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
-                                        .padding(horizontal = 9.dp, vertical = 5.dp)
-                                ) {
-                                    Text(
-                                        text = bookedLabel,
-                                        style = MonoTypography.Tiny.copy(
-                                            fontSize = 10.5.sp,
-                                            fontWeight = FontWeight.Bold
-                                        ),
-                                        color = colors.profit,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                            if (trade.strategy.isNotBlank()) {
-                                BentoDarkTagPill(
-                                    text = trade.strategy,
-                                    accent = false
-                                )
-                            }
-                            visibleTags.forEach { tag ->
-                                BentoDarkTagPill(
-                                    text = "#$tag",
-                                    accent = true
-                                )
-                            }
-                            if (tags.size > visibleTags.size) {
-                                BentoDarkTagPill(
-                                    text = "+${tags.size - visibleTags.size}",
-                                    accent = false
-                                )
-                            }
-                        }
-                    }
-
-                    // Row 5 (RUN Trades): Sleek 1-row MTM / BEP / Close pill buttons
                     if (status == TradeStatus.RUN) {
+                        val remainingPct = remember(partialExits) {
+                            RiskCalculator.remainingPositionPercent(partialExits)
+                        }
+                        val partialEnabled = remainingPct > 0.1
+                        val partialBg = if (partialEnabled) CardEmeraldBg else CardEmeraldBg.copy(alpha = 0.55f)
+                        val partialBorder = CardEmeraldText.copy(alpha = if (partialEnabled) 0.35f else 0.18f)
+                        val partialTextColor = if (partialEnabled) CardEmeraldText else CardEmeraldText.copy(alpha = 0.45f)
+
+                        val canMoveBep = !trade.isBreakevenMoved && trade.entryPrice > 0.0
+                        val bepBg = if (trade.isBreakevenMoved) CardEmeraldBg else CardActionDarkBg
+                        val bepBorder = if (trade.isBreakevenMoved) {
+                            CardEmeraldText.copy(alpha = 0.45f)
+                        } else {
+                            CardActionDarkBorder
+                        }
+                        val bepTextColor = if (trade.isBreakevenMoved) {
+                            CardEmeraldText
+                        } else if (canMoveBep) {
+                            CardPairText
+                        } else {
+                            CardLabelMuted
+                        }
+
+                        val pillShape = RoundedCornerShape(7.dp)
+                        val pillTextStyle = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 2.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            OutlinedButton(
-                                onClick = onLogMtm,
+                            // 1. MTM — instant 1-tap Binance live sync with loading spinner
+                            Surface(
+                                shape = pillShape,
+                                color = CardActionDarkBg,
+                                border = BorderStroke(1.dp, CardActionDarkBorder),
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .height(38.dp)
-                                    .testTag("log_mtm_${trade.id}"),
-                                shape = RoundedCornerShape(14.dp),
-                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                                border = BorderStroke(1.dp, colors.gold.copy(alpha = 0.50f)),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.gold)
+                                    .wrapContentWidth()
+                                    .wrapContentHeight()
+                                    .clip(pillShape)
+                                    .clickable(
+                                        enabled = !isSyncingMtm,
+                                        role = Role.Button
+                                    ) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onLogMtm()
+                                    }
+                                    .testTag("log_mtm_${trade.id}")
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.ShowChart,
-                                    contentDescription = "Log Mark-to-Market",
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Spacer(Modifier.width(3.dp))
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    if (isSyncingMtm) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(10.dp),
+                                            strokeWidth = 1.5.dp,
+                                            color = CardPairText
+                                        )
+                                    }
+                                    Text(
+                                        text = str("mtm"),
+                                        style = pillTextStyle,
+                                        color = if (isSyncingMtm) CardPairText.copy(alpha = 0.78f) else CardPairText,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+
+                            // 2. Partial — opens Partial Take Profit action
+                            Surface(
+                                shape = pillShape,
+                                color = partialBg,
+                                border = BorderStroke(1.dp, partialBorder),
+                                modifier = Modifier
+                                    .wrapContentWidth()
+                                    .wrapContentHeight()
+                                    .clip(pillShape)
+                                    .clickable(
+                                        enabled = partialEnabled,
+                                        role = Role.Button
+                                    ) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onPartialExit()
+                                    }
+                                    .testTag("partial_tp_${trade.id}")
+                            ) {
                                 Text(
-                                    text = if (mtmUpdates.isEmpty()) str("mtm") else "${str("mtm")} (${mtmUpdates.size})",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    maxLines = 1
+                                    text = if (isIndonesian(lang)) "Parsial" else "Partial",
+                                    style = pillTextStyle,
+                                    color = partialTextColor,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                 )
                             }
-                            OutlinedButton(
-                                onClick = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onMoveSlToBep()
-                                },
-                                enabled = !trade.isBreakevenMoved && trade.entryPrice > 0.0,
+
+                            // 3. BEP
+                            Surface(
+                                shape = pillShape,
+                                color = bepBg,
+                                border = BorderStroke(1.dp, bepBorder),
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .height(38.dp)
-                                    .testTag("move_sl_bep_${trade.id}"),
-                                shape = RoundedCornerShape(14.dp),
-                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (trade.isBreakevenMoved) colors.profit.copy(alpha = 0.45f) else colors.border
-                                ),
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    contentColor = colors.profit,
-                                    disabledContentColor = colors.profit.copy(alpha = 0.65f)
-                                )
+                                    .wrapContentWidth()
+                                    .wrapContentHeight()
+                                    .clip(pillShape)
+                                    .clickable(
+                                        enabled = canMoveBep,
+                                        role = Role.Button
+                                    ) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onMoveSlToBep()
+                                    }
+                                    .testTag("move_sl_bep_${trade.id}")
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.Shield,
-                                    contentDescription = "Move SL to BEP",
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Spacer(Modifier.width(3.dp))
                                 Text(
                                     text = if (trade.isBreakevenMoved) str("bep_done") else str("bep"),
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    maxLines = 1
+                                    style = pillTextStyle,
+                                    color = bepTextColor,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                 )
                             }
-                            Button(
-                                onClick = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onQuickClose()
-                                },
+
+                            // 4. Close
+                            Surface(
+                                shape = pillShape,
+                                color = CardClosePillBg,
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .height(38.dp)
-                                    .testTag("quick_close_${trade.id}"),
-                                shape = RoundedCornerShape(14.dp),
-                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = colors.gold,
-                                    contentColor = colors.onAccent
-                                )
+                                    .wrapContentWidth()
+                                    .wrapContentHeight()
+                                    .clip(pillShape)
+                                    .clickable(role = Role.Button) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onQuickClose()
+                                    }
+                                    .testTag("quick_close_${trade.id}")
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.CheckCircle,
-                                    contentDescription = "Quick Close",
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Spacer(Modifier.width(3.dp))
                                 Text(
                                     text = str("close"),
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                    maxLines = 1
+                                    style = pillTextStyle,
+                                    color = CardClosePillText,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                 )
                             }
                         }
@@ -775,30 +739,23 @@ fun ExpandableTradeCard(
 }
 
 @Composable
-private fun BentoDarkTagPill(
+private fun ObsidianTagPill(
     text: String,
-    accent: Boolean
+    modifier: Modifier = Modifier
 ) {
-    val colors = LocalTradingColors.current
-    val shape = RoundedCornerShape(12.dp)
     Box(
-        modifier = Modifier
-            .clip(shape)
-            .background(colors.pillSurface)
-            .border(
-                width = 0.7.dp,
-                color = if (accent) colors.gold.copy(alpha = 0.28f) else colors.border,
-                shape = shape
-            )
-            .padding(horizontal = 10.dp, vertical = 5.dp)
+        modifier = modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(CardTagPillBg)
+            .padding(horizontal = 7.dp, vertical = 2.5.dp)
     ) {
         Text(
             text = text,
             style = MaterialTheme.typography.labelSmall.copy(
                 fontSize = 11.sp,
-                fontWeight = if (accent) FontWeight.SemiBold else FontWeight.Medium
+                fontWeight = FontWeight.Medium
             ),
-            color = if (accent) colors.gold else colors.textSecondary,
+            color = CardSecondaryMuted,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )

@@ -176,6 +176,8 @@ fun SettingsScreenDialog(
     hasDummyData: Boolean,
     guardrailSettings: RiskGuardrailSettings,
     lastRiskLimitSavedAtMillis: Long = 0L,
+    cooldownEndTimeMillis: Long? = null,
+    cooldownRemainingMillis: Long = 0L,
     scalpRiskPercent: Double = 1.0,
     scalpLeverage: Double = 50.0,
     scalpChecklistItems: List<String> = PreferencesManager.DEFAULT_SCALP_CHECKLIST_ITEMS,
@@ -318,6 +320,8 @@ fun SettingsScreenDialog(
                     SettingsRoute.GUARDRAILS -> SettingsGuardrailsSubScreen(
                         guardrailSettings = guardrailSettings,
                         lastRiskLimitSavedAtMillis = lastRiskLimitSavedAtMillis,
+                        cooldownEndTimeMillis = cooldownEndTimeMillis,
+                        cooldownRemainingMillis = cooldownRemainingMillis,
                         onSave = onSaveGuardrailSettings,
                         onBack = {
                             if (openDirectlyToGuardrails) onDismiss() else currentRoute = SettingsRoute.MAIN
@@ -1180,6 +1184,8 @@ private fun CloudSyncControlsBody(
 private fun SettingsGuardrailsSubScreen(
     guardrailSettings: RiskGuardrailSettings,
     lastRiskLimitSavedAtMillis: Long,
+    cooldownEndTimeMillis: Long?,
+    cooldownRemainingMillis: Long,
     onSave: (RiskGuardrailSettings) -> Unit,
     onBack: () -> Unit
 ) {
@@ -1193,6 +1199,35 @@ private fun SettingsGuardrailsSubScreen(
     var isEditLocked by remember(lastRiskLimitSavedAtMillis) {
         mutableStateOf(AnalyticsEngine.isRiskLimitEditLocked(lastRiskLimitSavedAtMillis))
     }
+
+    var liveCooldownRemainingMs by remember(cooldownEndTimeMillis, cooldownRemainingMillis) {
+        mutableLongStateOf(
+            cooldownEndTimeMillis?.let { (it - System.currentTimeMillis()).coerceAtLeast(0L) }
+                ?: cooldownRemainingMillis.coerceAtLeast(0L)
+        )
+    }
+
+    LaunchedEffect(cooldownEndTimeMillis, cooldownRemainingMillis) {
+        val targetEndMs = cooldownEndTimeMillis
+            ?: if (cooldownRemainingMillis > 0L) {
+                System.currentTimeMillis() + cooldownRemainingMillis
+            } else {
+                null
+            }
+        if (targetEndMs == null) {
+            liveCooldownRemainingMs = 0L
+            return@LaunchedEffect
+        }
+        while (true) {
+            val remaining = (targetEndMs - System.currentTimeMillis()).coerceAtLeast(0L)
+            liveCooldownRemainingMs = remaining
+            if (remaining <= 0L) break
+            delay(1000L)
+        }
+    }
+
+    val isCooldownLocked = liveCooldownRemainingMs > 0L
+    val isRiskLocked = isEditLocked || isCooldownLocked
 
     var defaultRiskText by remember(guardrailSettings) {
         mutableStateOf(AnalyticsEngine.formatLimitNumber(guardrailSettings.defaultRiskPercent))
@@ -1280,7 +1315,7 @@ private fun SettingsGuardrailsSubScreen(
                                 onValueChange = { defaultRiskText = it },
                                 suffix = "%",
                                 keyboardType = KeyboardType.Decimal,
-                                enabled = !isEditLocked,
+                                enabled = !isRiskLocked,
                                 testTag = "guardrail_default_risk_input",
                                 modifier = Modifier.weight(1f)
                             )
@@ -1289,7 +1324,7 @@ private fun SettingsGuardrailsSubScreen(
                                 value = maxTradesPerDayText,
                                 onValueChange = { maxTradesPerDayText = it },
                                 keyboardType = KeyboardType.Number,
-                                enabled = !isEditLocked,
+                                enabled = !isRiskLocked,
                                 testTag = "guardrail_max_trades_day_input",
                                 modifier = Modifier.weight(1f)
                             )
@@ -1308,7 +1343,7 @@ private fun SettingsGuardrailsSubScreen(
                                 onValueChange = { dailyLossText = it },
                                 suffix = "%",
                                 keyboardType = KeyboardType.Decimal,
-                                enabled = !isEditLocked,
+                                enabled = !isRiskLocked,
                                 testTag = "guardrail_daily_loss_input",
                                 modifier = Modifier.weight(1f)
                             )
@@ -1318,7 +1353,7 @@ private fun SettingsGuardrailsSubScreen(
                                 onValueChange = { dailyProfitText = it },
                                 suffix = "%",
                                 keyboardType = KeyboardType.Decimal,
-                                enabled = !isEditLocked,
+                                enabled = !isRiskLocked,
                                 testTag = "guardrail_daily_profit_input",
                                 modifier = Modifier.weight(1f)
                             )
@@ -1337,7 +1372,7 @@ private fun SettingsGuardrailsSubScreen(
                                 onValueChange = { weeklyLossText = it },
                                 suffix = "%",
                                 keyboardType = KeyboardType.Decimal,
-                                enabled = !isEditLocked,
+                                enabled = !isRiskLocked,
                                 testTag = "guardrail_weekly_loss_input",
                                 modifier = Modifier.weight(1f)
                             )
@@ -1347,7 +1382,7 @@ private fun SettingsGuardrailsSubScreen(
                                 onValueChange = { weeklyProfitText = it },
                                 suffix = "%",
                                 keyboardType = KeyboardType.Decimal,
-                                enabled = !isEditLocked,
+                                enabled = !isRiskLocked,
                                 testTag = "guardrail_weekly_profit_input",
                                 modifier = Modifier.weight(1f)
                             )
@@ -1365,7 +1400,7 @@ private fun SettingsGuardrailsSubScreen(
                                 value = maxActiveFuturesText,
                                 onValueChange = { maxActiveFuturesText = it },
                                 keyboardType = KeyboardType.Number,
-                                enabled = !isEditLocked,
+                                enabled = !isRiskLocked,
                                 testTag = "guardrail_max_active_futures_input",
                                 modifier = Modifier.weight(1f)
                             )
@@ -1375,7 +1410,7 @@ private fun SettingsGuardrailsSubScreen(
                                 onValueChange = { cooldownHoursText = it },
                                 suffix = str("unit_hrs"),
                                 keyboardType = KeyboardType.Number,
-                                enabled = !isEditLocked,
+                                enabled = !isRiskLocked,
                                 testTag = "guardrail_cooldown_hours_input",
                                 modifier = Modifier.weight(1f)
                             )
@@ -1389,7 +1424,7 @@ private fun SettingsGuardrailsSubScreen(
                             onValueChange = { consecutiveLossesText = it },
                             suffix = str("unit_losses"),
                             keyboardType = KeyboardType.Number,
-                            enabled = !isEditLocked,
+                            enabled = !isRiskLocked,
                             testTag = "guardrail_consecutive_losses_input",
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -1408,10 +1443,10 @@ private fun SettingsGuardrailsSubScreen(
                                     pendingSaveIsDefaults = true
                                     pendingSaveSettings = RiskGuardrailSettings()
                                 },
-                                enabled = !isEditLocked,
+                                enabled = !isRiskLocked,
                                 modifier = Modifier
                                     .defaultMinSize(minHeight = 46.dp)
-                                    .graphicsLayer { alpha = if (isEditLocked) 0.45f else 1f }
+                                    .graphicsLayer { alpha = if (isRiskLocked) 0.45f else 1f }
                                     .testTag("reset_guardrail_settings_button"),
                                 shape = RoundedCornerShape(14.dp),
                                 border = BorderStroke(1.dp, colors.border),
@@ -1420,13 +1455,13 @@ private fun SettingsGuardrailsSubScreen(
                                 Icon(
                                     Icons.Default.Refresh,
                                     contentDescription = null,
-                                    tint = if (isEditLocked) colors.textMuted else colors.textSecondary,
+                                    tint = if (isRiskLocked) colors.textMuted else colors.textSecondary,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(Modifier.width(6.dp))
                                 Text(
                                     str("defaults"),
-                                    color = if (isEditLocked) colors.textMuted else colors.textSecondary,
+                                    color = if (isRiskLocked) colors.textMuted else colors.textSecondary,
                                     maxLines = 1
                                 )
                             }
@@ -1449,10 +1484,10 @@ private fun SettingsGuardrailsSubScreen(
                                     pendingSaveIsDefaults = false
                                     pendingSaveSettings = updated
                                 },
-                                enabled = !isEditLocked,
+                                enabled = !isRiskLocked,
                                 modifier = Modifier
                                     .defaultMinSize(minHeight = 46.dp)
-                                    .graphicsLayer { alpha = if (isEditLocked) 0.45f else 1f }
+                                    .graphicsLayer { alpha = if (isRiskLocked) 0.45f else 1f }
                                     .testTag("save_guardrail_settings_button"),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = colors.gold,
@@ -1463,8 +1498,13 @@ private fun SettingsGuardrailsSubScreen(
                                 shape = RoundedCornerShape(14.dp),
                                 contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp)
                             ) {
+                                    val lang = LocalAppLanguage.current
                                     Text(
-                                        text = if (isEditLocked) str("locked_24h") else str("save"),
+                                        text = when {
+                                            isCooldownLocked -> if (isIndonesian(lang)) "Terkunci" else "Locked"
+                                            isEditLocked -> str("locked_24h")
+                                            else -> str("save")
+                                        },
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1
                                     )

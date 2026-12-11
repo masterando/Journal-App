@@ -1234,9 +1234,6 @@ private fun StatisticsTwoColumnCard(stats: DetailedStatistics) {
             else -> "R:R 1:${String.format(Locale.US, "%.2f", stats.avgRiskRewardRealized)}"
         }
     }
-    val tradesOpenBadgeText = remember(stats.totalTrades, stats.openTrades, lang) {
-        trFmt(lang, "trades_open_fmt", stats.totalTrades, stats.openTrades)
-    }
     val outcomeSegments = remember(stats.wins, stats.breakevens, stats.losses, colors.profit, colors.textMuted, colors.loss) {
         buildList {
             if (stats.wins > 0) add(stats.wins to colors.profit)
@@ -1294,145 +1291,147 @@ private fun StatisticsTwoColumnCard(stats: DetailedStatistics) {
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // SECTION A — Trade Outcome Ratio Bar
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = str("statistics"),
-                        style = MonoTypography.Small.copy(
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.sp
-                        ),
-                        color = colors.gold
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = colors.surfaceElevated,
-                        border = BorderStroke(0.8.dp, colors.border.copy(alpha = 0.65f))
-                    ) {
-                        Text(
-                            text = tradesOpenBadgeText,
-                            style = MonoTypography.Tiny.copy(
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.SemiBold
-                            ),
-                            color = colors.textSecondary,
-                            maxLines = 1,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                        )
-                    }
-                }
+            val gridHairline = Color.White.copy(alpha = 0.07f)
 
-                // 8.dp rounded segmented horizontal outcome bar with 2.dp gaps
-                Canvas(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(8.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                ) {
-                    val corner = CornerRadius(size.height / 2f, size.height / 2f)
-                    drawRoundRect(
-                        color = colors.surfaceElevated,
-                        size = size,
-                        cornerRadius = corner
-                    )
+            // Header — STATISTICS only (no top-right trades/open pill)
+            Text(
+                text = str("statistics"),
+                style = MonoTypography.Small.copy(
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.sp
+                ),
+                color = colors.gold
+            )
 
-                    if (totalClosedOutcomes > 0 && outcomeSegments.isNotEmpty()) {
-                        val gapPx = 2.dp.toPx()
-                        val totalGap = gapPx * (outcomeSegments.size - 1)
-                        val usableWidth = (size.width - totalGap).coerceAtLeast(0f)
-                        val progress = animProgress.value
-                        var cursorX = 0f
-                        outcomeSegments.forEach { (count, segColor) ->
-                            val targetW = usableWidth * (count.toFloat() / totalClosedOutcomes.toFloat())
-                            val animatedW = (targetW * progress).coerceAtLeast(0f)
-                            if (animatedW > 0f) {
-                                drawRoundRect(
-                                    color = segColor,
-                                    topLeft = Offset(cursorX, 0f),
-                                    size = Size(animatedW, size.height),
-                                    cornerRadius = corner
-                                )
-                            }
-                            cursorX += animatedW + gapPx
-                        }
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutcomeInlineCounter(
-                        dotColor = colors.profit,
-                        text = winsCounterText,
-                        textColor = colors.profit
-                    )
-                    OutcomeInlineCounter(
-                        dotColor = colors.textMuted,
-                        text = bepCounterText,
-                        textColor = colors.textSecondary
-                    )
-                    OutcomeInlineCounter(
-                        dotColor = colors.loss,
-                        text = lossesCounterText,
-                        textColor = colors.loss
-                    )
-                }
-            }
-
-            // SECTION B — Win vs. Loss Magnitude (Visual Comparison)
+            // UPPER UNIFIED CONTAINER — Outcome Ratio | Avg Win/R:R/Avg Loss | Largest Win/Loss
             Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = colors.surfaceElevated,
+                shape = RoundedCornerShape(16.dp),
+                color = Color(0xFF18181E),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    // 1) Avg Win vs. Avg Loss
-                    MagnitudeComparisonRow(
-                        leftLabel = str("avg_win"),
-                        leftValue = avgWinText,
-                        rightLabel = str("avg_loss"),
-                        rightValue = avgLossText,
-                        centerBadge = rrBadgeText,
-                        winMagnitude = abs(stats.avgWin),
-                        lossMagnitude = abs(stats.avgLoss),
-                        progressProvider = { animProgress.value }
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    // 1) Outcome Ratio bar + Wins / BEP / Losses
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        // 8.dp rounded segmented horizontal outcome bar with 2.dp gaps
+                        Canvas(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(8.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                        ) {
+                            val corner = CornerRadius(size.height / 2f, size.height / 2f)
+                            drawRoundRect(
+                                color = colors.surface,
+                                size = size,
+                                cornerRadius = corner
+                            )
+
+                            if (totalClosedOutcomes > 0 && outcomeSegments.isNotEmpty()) {
+                                val gapPx = 2.dp.toPx()
+                                val totalGap = gapPx * (outcomeSegments.size - 1)
+                                val usableWidth = (size.width - totalGap).coerceAtLeast(0f)
+                                val progress = animProgress.value
+                                var cursorX = 0f
+                                outcomeSegments.forEach { (count, segColor) ->
+                                    val targetW = usableWidth * (count.toFloat() / totalClosedOutcomes.toFloat())
+                                    val animatedW = (targetW * progress).coerceAtLeast(0f)
+                                    if (animatedW > 0f) {
+                                        drawRoundRect(
+                                            color = segColor,
+                                            topLeft = Offset(cursorX, 0f),
+                                            size = Size(animatedW, size.height),
+                                            cornerRadius = corner
+                                        )
+                                    }
+                                    cursorX += animatedW + gapPx
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutcomeInlineCounter(
+                                dotColor = colors.profit,
+                                text = winsCounterText,
+                                textColor = colors.profit
+                            )
+                            OutcomeInlineCounter(
+                                dotColor = colors.textMuted,
+                                text = bepCounterText,
+                                textColor = colors.textSecondary
+                            )
+                            OutcomeInlineCounter(
+                                dotColor = colors.loss,
+                                text = lossesCounterText,
+                                textColor = colors.loss
+                            )
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(gridHairline)
                     )
 
-                    HorizontalDivider(
-                        thickness = 0.6.dp,
-                        color = colors.border.copy(alpha = 0.55f)
+                    // 2) Avg Win vs. Avg Loss (with R:R badge)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                    ) {
+                        MagnitudeComparisonRow(
+                            leftLabel = str("avg_win"),
+                            leftValue = avgWinText,
+                            rightLabel = str("avg_loss"),
+                            rightValue = avgLossText,
+                            centerBadge = rrBadgeText,
+                            winMagnitude = abs(stats.avgWin),
+                            lossMagnitude = abs(stats.avgLoss),
+                            progressProvider = { animProgress.value }
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(gridHairline)
                     )
 
-                    // 2) Best vs. Worst Trade
-                    MagnitudeComparisonRow(
-                        leftLabel = str("largest_win"),
-                        leftValue = largestWinText,
-                        rightLabel = str("largest_loss"),
-                        rightValue = largestLossText,
-                        centerBadge = null,
-                        winMagnitude = abs(stats.largestWin),
-                        lossMagnitude = abs(stats.largestLoss),
-                        progressProvider = { animProgress.value }
-                    )
+                    // 3) Largest Win vs. Largest Loss
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                    ) {
+                        MagnitudeComparisonRow(
+                            leftLabel = str("largest_win"),
+                            leftValue = largestWinText,
+                            rightLabel = str("largest_loss"),
+                            rightValue = largestLossText,
+                            centerBadge = null,
+                            winMagnitude = abs(stats.largestWin),
+                            lossMagnitude = abs(stats.largestLoss),
+                            progressProvider = { animProgress.value }
+                        )
+                    }
                 }
             }
 
             // SECTION C + D — Unified 4x2 Statistics Grid Container
-            val gridHairline = Color.White.copy(alpha = 0.07f)
             val winShort = str("win_short")
             val lossShort = str("loss_short")
             val streakAnnotated = remember(stats.longestWinStreak, stats.longestLoseStreak, colors.profit, colors.loss, colors.textMuted, winShort, lossShort) {

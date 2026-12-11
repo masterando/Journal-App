@@ -194,12 +194,14 @@ fun AccountBalanceChartCard(
                     color = colors.textPrimary,
                     maxLines = 2
                 )
-                Text(
-                    text = if (isDrawdown) str("tap_inspect_drawdown") else str("tap_inspect_equity"),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.textSecondary,
-                    maxLines = 2
-                )
+                if (isDrawdown) {
+                    Text(
+                        text = str("tap_inspect_drawdown"),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.textSecondary,
+                        maxLines = 2
+                    )
+                }
             }
             if (!isDrawdown) {
                 val activePoint = selectedIdx?.let { points.getOrNull(it) } ?: points.lastOrNull()

@@ -253,4 +253,4 @@ data class PartialExitEntity(
 )
 
 val EmotionBeforePresets = listOf("Calm", "FOMO", "Hesitant", "Greedy", "Fearful")
-val EmotionAfterPresets = listOf("Neutral", "Surprised", "Slightly Disappointed", "Satisfied")
+val EmotionAfterPresets = listOf("Disciplined", "Satisfied", "Neutral", "Relieved", "Frustrated", "Regret")

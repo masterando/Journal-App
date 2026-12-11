@@ -122,6 +122,7 @@ import com.example.ui.theme.MonoTypography
 fun TradeJournalScreen(
     marketType: MarketType,
     trades: List<TradeEntity>,
+    allTrades: List<TradeEntity> = trades,
     mtmUpdatesByTradeId: Map<Long, List<MtmUpdateEntity>>,
     partialExitsByTradeId: Map<Long, List<PartialExitEntity>> = emptyMap(),
     accounts: List<AccountEntity>,
@@ -140,6 +141,7 @@ fun TradeJournalScreen(
     onAiReviewTrade: (TradeEntity) -> Unit,
     onOpenScreenshot: (String, String) -> Unit,
     onCopyImageUri: (Uri, (String?) -> Unit) -> Unit = { _, cb -> cb(null) },
+    onUpdateBeforeScreenshot: (TradeEntity, String?) -> Unit = { _, _ -> },
     onUpdateAfterScreenshot: (TradeEntity, String?) -> Unit = { _, _ -> },
     isSyncingAllMtm: Boolean = false,
     syncingMtmTradeIds: Set<Long> = emptySet(),
@@ -216,8 +218,11 @@ fun TradeJournalScreen(
     }
 
     val listState = rememberLazyListState()
-    val selectedTrade = remember(memoizedTrades, selectedTradeId) {
-        selectedTradeId?.let { id -> memoizedTrades.firstOrNull { it.id == id } }
+    val selectedTrade = remember(memoizedTrades, allTrades, selectedTradeId) {
+        selectedTradeId?.let { id ->
+            memoizedTrades.firstOrNull { it.id == id }
+                ?: allTrades.firstOrNull { it.id == id }
+        }
     }
     var lastViewedTrade by remember { mutableStateOf<TradeEntity?>(null) }
     if (selectedTrade != null) {
@@ -250,7 +255,8 @@ fun TradeJournalScreen(
             modifier = Modifier.fillMaxSize()
         ) { activeTradeId ->
             val detailTrade = if (activeTradeId != null) {
-                memoizedTrades.firstOrNull { it.id == activeTradeId }
+                allTrades.firstOrNull { it.id == activeTradeId }
+                    ?: memoizedTrades.firstOrNull { it.id == activeTradeId }
                     ?: lastViewedTrade?.takeIf { it.id == activeTradeId }
             } else {
                 null
@@ -259,6 +265,7 @@ fun TradeJournalScreen(
             if (detailTrade != null) {
                 TradeDetailScreen(
                     trade = detailTrade,
+                    allTrades = allTrades,
                     accountName = accountDisplayNamesById[detailTrade.accountId] ?: defaultAccountDisplayName,
                     mtmUpdates = memoizedMtmUpdatesByTradeId[detailTrade.id].orEmpty(),
                     precomputedLatestMtm = latestMtmByTradeId[detailTrade.id],
@@ -271,7 +278,7 @@ fun TradeJournalScreen(
                     },
                     onMoveSlToBep = { onMoveSlToBep(detailTrade) },
                     onQuickClose = { onQuickCloseTrade(detailTrade) },
-                    onLogMtm = { onLogMtm(detailTrade) },
+                    onLogMtm = { (onSyncLiveMtm ?: onLogMtm).invoke(detailTrade) },
                     isSyncingMtm = detailTrade.id in syncingMtmTradeIds,
                     onSyncLiveMtm = onSyncLiveMtm?.let { fn -> { fn(detailTrade) } },
                     onPartialExit = { onPartialExit(detailTrade) },
@@ -279,6 +286,7 @@ fun TradeJournalScreen(
                     onAiReview = { onAiReviewTrade(detailTrade) },
                     onImageClick = { path -> onOpenScreenshot(path, detailTrade.pair) },
                     onCopyImageUri = onCopyImageUri,
+                    onUpdateBeforeScreenshot = { path -> onUpdateBeforeScreenshot(detailTrade, path) },
                     onUpdateAfterScreenshot = { path -> onUpdateAfterScreenshot(detailTrade, path) },
                     topPadding = topPadding,
                     bottomPadding = bottomPadding
@@ -821,7 +829,9 @@ fun TradeJournalScreen(
                         onClick = { onSelectTradeId(trade.id) },
                         onMoveSlToBep = { onMoveSlToBep(trade) },
                         onQuickClose = { onQuickCloseTrade(trade) },
-                        onLogMtm = { onLogMtm(trade) },
+                        onLogMtm = { (onSyncLiveMtm ?: onLogMtm).invoke(trade) },
+                        onPartialExit = { onPartialExit(trade) },
+                        isSyncingMtm = trade.id in syncingMtmTradeIds,
                         isCompact = isCompactMode,
                         cardIndex = index
                     )

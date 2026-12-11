@@ -277,7 +277,7 @@ object CloudSyncManager {
                     return@addSnapshotListener
                 }
                 if (snapshot == null || !snapshot.exists()) return@addSnapshotListener
-                if (snapshot.metadata.hasPendingWrites()) return@addSnapshotListener
+                if (snapshot.metadata.hasPendingWrites() || snapshot.metadata.isFromCache) return@addSnapshotListener
 
                 val data = snapshot.data.orEmpty()
                 val payloadJson = (data["payloadJson"] as? String)?.trim().orEmpty()

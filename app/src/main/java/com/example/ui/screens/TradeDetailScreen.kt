@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -48,7 +47,6 @@ import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.CallSplit
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.ShowChart
 import androidx.compose.material.icons.filled.Star
@@ -133,6 +131,7 @@ private val MutedMetaColor = Color(0xFFA1A1AA)
 @Composable
 fun TradeDetailScreen(
     trade: TradeEntity,
+    allTrades: List<TradeEntity> = listOf(trade),
     accountName: String,
     mtmUpdates: List<MtmUpdateEntity>,
     precomputedLatestMtm: MtmUpdateEntity?,
@@ -150,12 +149,16 @@ fun TradeDetailScreen(
     onAiReview: () -> Unit,
     onImageClick: (String) -> Unit,
     onCopyImageUri: (Uri, (String?) -> Unit) -> Unit = { _, cb -> cb(null) },
+    onUpdateBeforeScreenshot: (String?) -> Unit = {},
     onUpdateAfterScreenshot: (String?) -> Unit = {},
     topPadding: Dp = 12.dp,
     bottomPadding: Dp = 28.dp,
     modifier: Modifier = Modifier
 ) {
-    var showDeleteConfirmation by remember(trade.id) { mutableStateOf(false) }
+    val liveTrade = remember(allTrades, trade) {
+        allTrades.firstOrNull { it.id == trade.id } ?: trade
+    }
+    var showDeleteConfirmation by remember(liveTrade.id) { mutableStateOf(false) }
 
     BackHandler {
         if (showDeleteConfirmation) {
@@ -172,26 +175,33 @@ fun TradeDetailScreen(
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
 
-    val marketType = remember(trade.marketType) { MarketType.fromString(trade.marketType) }
-    val side = remember(trade.side) { TradeSide.fromString(trade.side) }
-    val status = remember(trade.status) { TradeStatus.fromString(trade.status) }
-    val ruleCheck = remember(trade.ruleCheck) { RuleCheckStatus.fromString(trade.ruleCheck) }
-    val tags = remember(trade.tags) { trade.tagList() }
-    val latestMtm = precomputedLatestMtm ?: remember(mtmUpdates) {
-        mtmUpdates.maxWithOrNull(compareBy<MtmUpdateEntity> { it.timestampMillis }.thenBy { it.id })
+    val marketType = remember(liveTrade.marketType) { MarketType.fromString(liveTrade.marketType) }
+    val side = remember(liveTrade.side) { TradeSide.fromString(liveTrade.side) }
+    val status = remember(liveTrade.status) { TradeStatus.fromString(liveTrade.status) }
+    val ruleCheck = remember(liveTrade.ruleCheck) { RuleCheckStatus.fromString(liveTrade.ruleCheck) }
+    val tags = remember(liveTrade.tags) { liveTrade.tagList() }
+    val latestMtm = remember(precomputedLatestMtm, mtmUpdates) {
+        val computed = mtmUpdates.maxWithOrNull(compareBy<MtmUpdateEntity> { it.timestampMillis }.thenBy { it.id })
+        when {
+            computed == null -> precomputedLatestMtm
+            precomputedLatestMtm == null -> computed
+            computed.timestampMillis > precomputedLatestMtm.timestampMillis -> computed
+            computed.timestampMillis == precomputedLatestMtm.timestampMillis && computed.id >= precomputedLatestMtm.id -> computed
+            else -> precomputedLatestMtm
+        }
     }
 
-    val calc = remember(trade) {
+    val calc = remember(liveTrade) {
         RiskCalculator.calculate(
             marketType = marketType,
-            accountBalance = trade.accountBalanceAtEntry,
-            riskPercent = trade.riskPercent,
+            accountBalance = liveTrade.accountBalanceAtEntry,
+            riskPercent = liveTrade.riskPercent,
             side = side,
-            entryPrice = trade.entryPrice,
-            stopLossPrice = trade.stopLossPrice,
-            takeProfitPrice = trade.takeProfitPrice,
-            leverage = trade.leverage,
-            isBreakevenMoved = trade.isBreakevenMoved
+            entryPrice = liveTrade.entryPrice,
+            stopLossPrice = liveTrade.stopLossPrice,
+            takeProfitPrice = liveTrade.takeProfitPrice,
+            leverage = liveTrade.leverage,
+            isBreakevenMoved = liveTrade.isBreakevenMoved
         )
     }
 
@@ -202,23 +212,23 @@ fun TradeDetailScreen(
             else -> colors.gold
         }
         status == TradeStatus.RUN -> colors.gold
-        trade.pnlDollar > 0.0 -> colors.profit
-        trade.pnlDollar < 0.0 -> colors.loss
+        liveTrade.pnlDollar > 0.0 -> colors.profit
+        liveTrade.pnlDollar < 0.0 -> colors.loss
         else -> colors.textSecondary
     }
 
-    val openDateText = remember(trade.openTimeMillis) {
-        Formatters.formatDateTime(trade.openTimeMillis)
+    val openDateText = remember(liveTrade.openTimeMillis) {
+        Formatters.formatDateTime(liveTrade.openTimeMillis)
     }
-    val closeDateText = remember(trade.closeTimeMillis, lang) {
-        trade.closeTimeMillis?.let { Formatters.formatDateTime(it) } ?: if (id) "Masih Terbuka" else "Still Open"
+    val closeDateText = remember(liveTrade.closeTimeMillis, lang) {
+        liveTrade.closeTimeMillis?.let { Formatters.formatDateTime(it) } ?: if (id) "Masih Terbuka" else "Still Open"
     }
-    val durationText = remember(trade.openTimeMillis, trade.closeTimeMillis, lang) {
-        trade.closeTimeMillis?.let { AnalyticsEngine.formatDuration(it - trade.openTimeMillis) } ?: if (id) "Aktif" else "Active"
+    val durationText = remember(liveTrade.openTimeMillis, liveTrade.closeTimeMillis, lang) {
+        liveTrade.closeTimeMillis?.let { AnalyticsEngine.formatDuration(it - liveTrade.openTimeMillis) } ?: if (id) "Aktif" else "Active"
     }
 
-    val beforeFile = remember(trade.screenshotPath) {
-        trade.screenshotPath?.takeIf { it.isNotBlank() }?.let { path ->
+    val beforeFile = remember(liveTrade.screenshotPath) {
+        liveTrade.screenshotPath?.takeIf { it.isNotBlank() }?.let { path ->
             File(path).takeIf { it.exists() }
         }
     }
@@ -231,8 +241,8 @@ fun TradeDetailScreen(
         }
     }
 
-    val afterFile = remember(trade.afterScreenshotPath) {
-        trade.afterScreenshotPath?.takeIf { it.isNotBlank() }?.let { path ->
+    val afterFile = remember(liveTrade.afterScreenshotPath) {
+        liveTrade.afterScreenshotPath?.takeIf { it.isNotBlank() }?.let { path ->
             File(path).takeIf { it.exists() }
         }
     }
@@ -245,8 +255,19 @@ fun TradeDetailScreen(
         }
     }
 
-    var selectedDetailTab by remember(trade.id) { mutableIntStateOf(0) } // 0 = Metrics, 1 = Chart, 2 = Review
-    var chartCompareMode by remember(trade.id) { mutableIntStateOf(0) } // 0 = Before, 1 = After, 2 = Split
+    var selectedDetailTab by remember(liveTrade.id) { mutableIntStateOf(0) } // 0 = Metrics, 1 = Chart, 2 = Review
+    var chartCompareMode by remember(liveTrade.id) { mutableIntStateOf(0) } // 0 = Before, 1 = After, 2 = Split
+    val beforePhotoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            onCopyImageUri(uri) { savedPath ->
+                if (savedPath != null) {
+                    onUpdateBeforeScreenshot(savedPath)
+                }
+            }
+        }
+    }
     val afterPhotoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
@@ -276,7 +297,7 @@ fun TradeDetailScreen(
                     Formatters.formatUsd(latestMtm.unrealizedPnlDollar, showSign = true, masked = isPrivacyMode)
                 }
                 status == TradeStatus.RUN -> str("open")
-                else -> Formatters.formatUsd(trade.pnlDollar, showSign = true, masked = isPrivacyMode)
+                else -> Formatters.formatUsd(liveTrade.pnlDollar, showSign = true, masked = isPrivacyMode)
             }
 
             val heroSecondary = when {
@@ -288,9 +309,9 @@ fun TradeDetailScreen(
                 }
                 status == TradeStatus.RUN -> str("no_mtm_logged")
                 marketType == MarketType.FUTURE -> {
-                    "${Formatters.formatR(trade.pnlRMultiple)} · ${Formatters.formatPercent(trade.pnlPercent, showSign = true)}"
+                    "${Formatters.formatR(liveTrade.pnlRMultiple)} · ${Formatters.formatPercent(liveTrade.pnlPercent, showSign = true)}"
                 }
-                else -> Formatters.formatPercent(trade.pnlPercent, showSign = true)
+                else -> Formatters.formatPercent(liveTrade.pnlPercent, showSign = true)
             }
 
             Surface(
@@ -324,7 +345,7 @@ fun TradeDetailScreen(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
-                                    text = "#${trade.tradeNumber}",
+                                    text = "#${liveTrade.tradeNumber}",
                                     style = MonoTypography.Tiny.copy(
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Medium
@@ -333,7 +354,7 @@ fun TradeDetailScreen(
                                     maxLines = 1
                                 )
                                 Text(
-                                    text = trade.pair.ifBlank { "PAIR" },
+                                    text = liveTrade.pair.ifBlank { "PAIR" },
                                     style = MaterialTheme.typography.titleLarge.copy(
                                         fontSize = 20.sp,
                                         fontWeight = FontWeight.Bold
@@ -350,7 +371,7 @@ fun TradeDetailScreen(
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 if (marketType == MarketType.FUTURE) {
-                                    SideBadge(side = side, leverage = trade.leverage)
+                                    SideBadge(side = side, leverage = liveTrade.leverage)
                                 } else {
                                     Box(
                                         modifier = Modifier
@@ -368,7 +389,7 @@ fun TradeDetailScreen(
                                 }
                                 StatusBadge(status = status)
                                 AnimatedVisibility(
-                                    visible = trade.isBreakevenMoved,
+                                    visible = liveTrade.isBreakevenMoved,
                                     enter = scaleIn(
                                         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy)
                                     ) + fadeIn(),
@@ -419,8 +440,8 @@ fun TradeDetailScreen(
                     // Compact Muted Metadata Row
                     val metaParts = buildList {
                         add(formatAccountDisplayName(lang, accountName))
-                        if (trade.strategy.isNotBlank()) {
-                            add(trade.strategy.trim())
+                        if (liveTrade.strategy.isNotBlank()) {
+                            add(liveTrade.strategy.trim())
                         }
                         add("RULE: ${ruleCheckLabel(lang, ruleCheck)}")
                         add(openDateText)
@@ -477,7 +498,7 @@ fun TradeDetailScreen(
                             RiskCalculator.remainingPositionPercent(partialExits)
                         }
                         val partialEnabled = remainingPct > 0.1
-                        val bepEnabled = !trade.isBreakevenMoved && trade.entryPrice > 0.0
+                        val bepEnabled = !liveTrade.isBreakevenMoved && liveTrade.entryPrice > 0.0
 
                         Row(
                             modifier = Modifier
@@ -506,7 +527,7 @@ fun TradeDetailScreen(
                                     .semantics {
                                         contentDescription = if (id) "Sinkronkan MTM langsung" else "Sync live MTM"
                                     }
-                                    .testTag("log_mtm_${trade.id}")
+                                    .testTag("log_mtm_${liveTrade.id}")
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -561,7 +582,7 @@ fun TradeDetailScreen(
                                     .semantics {
                                         contentDescription = if (id) "TP Parsial" else "Partial TP"
                                     }
-                                    .testTag("partial_tp_${trade.id}")
+                                    .testTag("partial_tp_${liveTrade.id}")
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -588,13 +609,13 @@ fun TradeDetailScreen(
                             }
 
                             // 3. BEP / BEP ✓
-                            val bepTint = if (trade.isBreakevenMoved) colors.profit else colors.textPrimary
+                            val bepTint = if (liveTrade.isBreakevenMoved) colors.profit else colors.textPrimary
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                color = if (trade.isBreakevenMoved) colors.profit.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.05f),
+                                color = if (liveTrade.isBreakevenMoved) colors.profit.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.05f),
                                 border = BorderStroke(
                                     1.dp,
-                                    if (trade.isBreakevenMoved) colors.profit.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.18f)
+                                    if (liveTrade.isBreakevenMoved) colors.profit.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.18f)
                                 ),
                                 modifier = Modifier
                                     .pressScale(interactionSource = bepSource)
@@ -611,7 +632,7 @@ fun TradeDetailScreen(
                                     .semantics {
                                         contentDescription = if (id) "Geser SL ke BEP" else "Move SL to BEP"
                                     }
-                                    .testTag("move_sl_bep_${trade.id}")
+                                    .testTag("move_sl_bep_${liveTrade.id}")
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -621,11 +642,11 @@ fun TradeDetailScreen(
                                     Icon(
                                         imageVector = Icons.Default.Shield,
                                         contentDescription = null,
-                                        tint = if (trade.isBreakevenMoved) colors.profit else colors.profit.copy(alpha = 0.85f),
+                                        tint = if (liveTrade.isBreakevenMoved) colors.profit else colors.profit.copy(alpha = 0.85f),
                                         modifier = Modifier.size(13.dp)
                                     )
                                     Text(
-                                        text = if (trade.isBreakevenMoved) "BEP ✓" else "BEP",
+                                        text = if (liveTrade.isBreakevenMoved) "BEP ✓" else "BEP",
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.SemiBold
@@ -656,7 +677,7 @@ fun TradeDetailScreen(
                                     .semantics {
                                         contentDescription = if (id) "Tutup Cepat" else "Quick Close"
                                     }
-                                    .testTag("quick_close_${trade.id}")
+                                    .testTag("quick_close_${liveTrade.id}")
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -776,7 +797,7 @@ fun TradeDetailScreen(
                                 .clip(CircleShape)
                                 .clickable(role = Role.Button, onClick = onAiReview)
                                 .semantics { contentDescription = aiDesc }
-                                .testTag("ai_review_trade_${trade.id}")
+                                .testTag("ai_review_trade_${liveTrade.id}")
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.AutoAwesome,
@@ -792,7 +813,7 @@ fun TradeDetailScreen(
                                 .clip(CircleShape)
                                 .clickable(role = Role.Button, onClick = onEdit)
                                 .semantics { contentDescription = editDesc }
-                                .testTag("edit_trade_${trade.id}")
+                                .testTag("edit_trade_${liveTrade.id}")
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Edit,
@@ -808,7 +829,7 @@ fun TradeDetailScreen(
                                 .clip(CircleShape)
                                 .clickable(role = Role.Button) { showDeleteConfirmation = true }
                                 .semantics { contentDescription = deleteDesc }
-                                .testTag("delete_trade_${trade.id}")
+                                .testTag("delete_trade_${liveTrade.id}")
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Delete,
@@ -827,27 +848,27 @@ fun TradeDetailScreen(
             0 -> {
                 // METRICS TAB: Setup & Execution Metrics 2x4 Grid
                 item(key = "detail_metrics", contentType = "detail_metrics") {
-                    val isBepActive = trade.isBreakevenMoved && trade.entryPrice > 0.0
-                    val entryText = if (trade.entryPrice > 0.0) Formatters.formatPrice(trade.entryPrice) else "—"
+                    val isBepActive = liveTrade.isBreakevenMoved && liveTrade.entryPrice > 0.0
+                    val entryText = if (liveTrade.entryPrice > 0.0) Formatters.formatPrice(liveTrade.entryPrice) else "—"
                     val slText = when {
-                        isBepActive -> "${Formatters.formatPrice(trade.entryPrice)} (BEP)"
-                        trade.stopLossPrice > 0.0 -> Formatters.formatPrice(trade.stopLossPrice)
+                        isBepActive -> "${Formatters.formatPrice(liveTrade.entryPrice)} (BEP)"
+                        liveTrade.stopLossPrice > 0.0 -> Formatters.formatPrice(liveTrade.stopLossPrice)
                         else -> "—"
                     }
-                    val tpText = if (trade.takeProfitPrice > 0.0) Formatters.formatPrice(trade.takeProfitPrice) else "—"
+                    val tpText = if (liveTrade.takeProfitPrice > 0.0) Formatters.formatPrice(liveTrade.takeProfitPrice) else "—"
                     val exitOrMarkText = when {
-                        trade.exitPrice > 0.0 -> Formatters.formatPrice(trade.exitPrice)
+                        liveTrade.exitPrice > 0.0 -> Formatters.formatPrice(liveTrade.exitPrice)
                         status == TradeStatus.RUN && (latestMtm?.markPrice ?: 0.0) > 0.0 -> {
                             "${Formatters.formatPrice(latestMtm!!.markPrice)} (MTM)"
                         }
                         else -> "—"
                     }
                     val feeFundingText = "${
-                        Formatters.formatUsd(trade.feeDollar, masked = isPrivacyMode)
+                        Formatters.formatUsd(liveTrade.feeDollar, masked = isPrivacyMode)
                     } / ${
                         Formatters.formatUsd(
-                            trade.fundingDollar,
-                            showSign = trade.fundingDollar != 0.0,
+                            liveTrade.fundingDollar,
+                            showSign = liveTrade.fundingDollar != 0.0,
                             masked = isPrivacyMode
                         )
                     }"
@@ -928,7 +949,7 @@ fun TradeDetailScreen(
                                     valueFontSize = 16.sp
                                 )
                                 DetailMetricCell(
-                                    label = "${if (id) "Risiko" else "Risk"} (${AnalyticsEngine.formatLimitNumber(trade.riskPercent)}%)",
+                                    label = "${if (id) "Risiko" else "Risk"} (${AnalyticsEngine.formatLimitNumber(liveTrade.riskPercent)}%)",
                                     value = Formatters.formatUsd(calc.riskAmountDollar, masked = isPrivacyMode),
                                     modifier = Modifier.weight(1f),
                                     valueFontSize = 16.sp
@@ -963,7 +984,7 @@ fun TradeDetailScreen(
                 if (status == TradeStatus.RUN || mtmUpdates.isNotEmpty()) {
                     item(key = "detail_mtm_progress", contentType = "detail_mtm_progress") {
                         MtmProgressSection(
-                            trade = trade,
+                            trade = liveTrade,
                             updates = mtmUpdates,
                             chartHeightDp = 192,
                             modifier = Modifier.heightIn(min = 190.dp)
@@ -985,12 +1006,12 @@ fun TradeDetailScreen(
             }
 
             1 -> {
-                // CHART TAB: Chart Comparison & Evidence
-                item(key = "detail_chart_media", contentType = "detail_chart_media") {
-                    val hasBefore = beforeFile != null && beforeRequest != null
-                    val hasAfter = afterFile != null && afterRequest != null
-                    val hasBothCharts = hasBefore && hasAfter
+                // CHART TAB: Vertical Before Chart -> After Chart + Comparison Viewer
+                val hasBefore = beforeFile != null && beforeRequest != null
+                val hasAfter = afterFile != null && afterRequest != null
+                val hasBothCharts = hasBefore && hasAfter
 
+                item(key = "detail_chart_media", contentType = "detail_chart_media") {
                     Surface(
                         shape = RoundedCornerShape(18.dp),
                         color = CardSurfaceColor,
@@ -1002,106 +1023,256 @@ fun TradeDetailScreen(
                                 .fillMaxWidth()
                                 .padding(16.dp)
                         ) {
+                            // 1. Top Section: Before Chart
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = if (id) "Perbandingan Chart" else "Chart Comparison",
+                                    text = if (id) "Chart Sebelum" else "Before Chart",
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                     color = colors.gold
                                 )
+                                if (hasBefore) {
+                                    Surface(
+                                        onClick = {
+                                            beforePhotoPickerLauncher.launch(
+                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                            )
+                                        },
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = HeroSurfaceColor,
+                                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                                        modifier = Modifier
+                                            .defaultMinSize(minHeight = 36.dp)
+                                            .testTag("detail_add_before_chart_button")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.AddPhotoAlternate,
+                                                contentDescription = if (id) "Ganti Chart Sebelum" else "Replace Before Chart",
+                                                tint = colors.gold,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Text(
+                                                text = if (id) "Ganti" else "Replace",
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.SemiBold
+                                                ),
+                                                color = colors.textPrimary,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            Spacer(Modifier.height(10.dp))
+
+                            if (hasBefore) {
+                                ChartPreviewTile(
+                                    request = beforeRequest!!,
+                                    badgeText = if (id) "SEBELUM · ENTRY" else "BEFORE · ENTRY",
+                                    badgeAccent = colors.gold,
+                                    compact = false,
+                                    onClick = { onImageClick(liveTrade.screenshotPath!!) },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(216.dp)
+                                        .testTag("trade_detail_screenshot")
+                                )
+                            } else {
+                                Surface(
+                                    onClick = {
+                                        beforePhotoPickerLauncher.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                        )
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = HeroSurfaceColor,
+                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 112.dp)
+                                        .testTag("detail_add_before_chart_button")
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 18.dp, vertical = 22.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.AddPhotoAlternate,
+                                            contentDescription = if (id) "Tambah Chart Sebelum" else "Add Before Chart",
+                                            tint = colors.gold,
+                                            modifier = Modifier.size(26.dp)
+                                        )
+                                        Text(
+                                            text = if (id) "Tambah Chart Sebelum" else "Add Before Chart",
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                            color = colors.textPrimary
+                                        )
+                                        Text(
+                                            text = if (id) {
+                                                "Ketuk untuk mengunggah screenshot setup entry"
+                                            } else {
+                                                "Tap to upload entry setup screenshot"
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MutedMetaColor,
+                                            textAlign = TextAlign.Center
+                                        )
+                                    }
+                                }
+                            }
+
+                            Spacer(Modifier.height(16.dp))
+                            HorizontalDivider(
+                                thickness = 1.dp,
+                                color = Color.White.copy(alpha = 0.07f)
+                            )
+                            Spacer(Modifier.height(16.dp))
+
+                            // 2. Bottom Section: After Chart
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = if (id) "Chart Sesudah" else "After Chart",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = colors.profit
+                                )
+                                if (hasAfter) {
+                                    Surface(
+                                        onClick = {
+                                            afterPhotoPickerLauncher.launch(
+                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                            )
+                                        },
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = HeroSurfaceColor,
+                                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                                        modifier = Modifier
+                                            .defaultMinSize(minHeight = 36.dp)
+                                            .testTag("detail_add_after_chart_button")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.AddPhotoAlternate,
+                                                contentDescription = if (id) "Ganti Chart Sesudah" else "Replace After Chart",
+                                                tint = colors.profit,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Text(
+                                                text = if (id) "Ganti" else "Replace",
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.SemiBold
+                                                ),
+                                                color = colors.textPrimary,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            Spacer(Modifier.height(10.dp))
+
+                            if (hasAfter) {
+                                ChartPreviewTile(
+                                    request = afterRequest!!,
+                                    badgeText = if (id) "SESUDAH · EXIT" else "AFTER · EXIT",
+                                    badgeAccent = colors.profit,
+                                    compact = false,
+                                    onClick = { onImageClick(liveTrade.afterScreenshotPath!!) },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(216.dp)
+                                        .testTag("trade_detail_after_screenshot")
+                                )
+                            } else {
                                 Surface(
                                     onClick = {
                                         afterPhotoPickerLauncher.launch(
                                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                         )
                                     },
-                                    shape = RoundedCornerShape(999.dp),
-                                    color = HeroSurfaceColor,
-                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-                                    modifier = Modifier
-                                        .defaultMinSize(minHeight = 36.dp)
-                                        .testTag("detail_add_after_chart_button")
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.AddPhotoAlternate,
-                                            contentDescription = if (hasAfter) {
-                                                if (id) "Ganti Chart Sesudah" else "Replace After Chart"
-                                            } else {
-                                                if (id) "Tambah Chart Sesudah" else "Add After Chart"
-                                            },
-                                            tint = colors.gold,
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                        Text(
-                                            text = if (hasAfter) {
-                                                if (id) "Ganti Sesudah" else "Replace After"
-                                            } else {
-                                                if (id) "+ Chart Sesudah" else "+ Add After Chart"
-                                            },
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.SemiBold
-                                            ),
-                                            color = colors.textPrimary,
-                                            maxLines = 1
-                                        )
-                                    }
-                                }
-                            }
-
-                            if (trade.chartLink.isNotBlank()) {
-                                Spacer(Modifier.height(12.dp))
-                                Surface(
-                                    onClick = {
-                                        runCatching {
-                                            val normalized = if (trade.chartLink.startsWith("http", ignoreCase = true)) {
-                                                trade.chartLink
-                                            } else {
-                                                "https://${trade.chartLink}"
-                                            }
-                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(normalized)))
-                                        }
-                                    },
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = RoundedCornerShape(14.dp),
                                     color = HeroSurfaceColor,
                                     border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .defaultMinSize(minHeight = 48.dp)
+                                        .defaultMinSize(minHeight = 112.dp)
+                                        .testTag("detail_add_after_chart_button")
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 18.dp, vertical = 22.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
-                                        Text(
-                                            text = trade.chartLink,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = colors.gold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        Spacer(Modifier.width(10.dp))
                                         Icon(
-                                            imageVector = Icons.Default.OpenInNew,
-                                            contentDescription = if (id) "Buka tautan chart" else "Open chart link",
-                                            tint = colors.gold,
-                                            modifier = Modifier.size(18.dp)
+                                            imageVector = Icons.Default.AddPhotoAlternate,
+                                            contentDescription = if (id) "Tambah Chart Sesudah" else "Add After Chart",
+                                            tint = colors.profit,
+                                            modifier = Modifier.size(26.dp)
+                                        )
+                                        Text(
+                                            text = if (id) "Tambah Chart Sesudah" else "Add After Chart",
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                            color = colors.textPrimary
+                                        )
+                                        Text(
+                                            text = if (id) {
+                                                "Ketuk untuk mengunggah screenshot hasil exit"
+                                            } else {
+                                                "Tap to upload exit chart screenshot"
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MutedMetaColor,
+                                            textAlign = TextAlign.Center
                                         )
                                     }
                                 }
                             }
+                        }
+                    }
+                }
 
-                            if (hasBothCharts) {
+                if (hasBothCharts) {
+                    item(key = "detail_chart_comparison", contentType = "detail_chart_comparison") {
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = CardSurfaceColor,
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(16.dp)
+                            ) {
+                                Text(
+                                    text = if (id) "Perbandingan Chart" else "Chart Comparison",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = colors.gold
+                                )
                                 Spacer(Modifier.height(12.dp))
                                 val compareTabs = if (id) listOf("Sebelum", "Sesudah", "Pisah") else listOf("Before", "After", "Split")
                                 Surface(
@@ -1156,7 +1327,7 @@ fun TradeDetailScreen(
                                             badgeText = if (id) "SEBELUM" else "BEFORE",
                                             badgeAccent = colors.gold,
                                             compact = true,
-                                            onClick = { onImageClick(trade.screenshotPath!!) },
+                                            onClick = { onImageClick(liveTrade.screenshotPath!!) },
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .height(184.dp)
@@ -1167,7 +1338,7 @@ fun TradeDetailScreen(
                                             badgeText = if (id) "SESUDAH" else "AFTER",
                                             badgeAccent = colors.profit,
                                             compact = true,
-                                            onClick = { onImageClick(trade.afterScreenshotPath!!) },
+                                            onClick = { onImageClick(liveTrade.afterScreenshotPath!!) },
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .height(184.dp)
@@ -1186,11 +1357,11 @@ fun TradeDetailScreen(
                                                 badgeText = if (id) "SEBELUM · ENTRY" else "BEFORE · ENTRY",
                                                 badgeAccent = colors.gold,
                                                 compact = false,
-                                                onClick = { onImageClick(trade.screenshotPath!!) },
+                                                onClick = { onImageClick(liveTrade.screenshotPath!!) },
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .height(232.dp)
-                                                    .testTag("trade_detail_screenshot")
+                                                    .height(220.dp)
+                                                    .testTag("compare_chart_before_preview")
                                             )
                                         } else {
                                             ChartPreviewTile(
@@ -1198,72 +1369,13 @@ fun TradeDetailScreen(
                                                 badgeText = if (id) "SESUDAH · EXIT" else "AFTER · EXIT",
                                                 badgeAccent = colors.profit,
                                                 compact = false,
-                                                onClick = { onImageClick(trade.afterScreenshotPath!!) },
+                                                onClick = { onImageClick(liveTrade.afterScreenshotPath!!) },
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .height(232.dp)
-                                                    .testTag("trade_detail_after_screenshot")
+                                                    .height(220.dp)
+                                                    .testTag("compare_chart_after_preview")
                                             )
                                         }
-                                    }
-                                }
-                            } else if (hasBefore) {
-                                Spacer(Modifier.height(12.dp))
-                                ChartPreviewTile(
-                                    request = beforeRequest!!,
-                                    badgeText = if (id) "SEBELUM · ENTRY" else "BEFORE · ENTRY",
-                                    badgeAccent = colors.gold,
-                                    compact = false,
-                                    onClick = { onImageClick(trade.screenshotPath!!) },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(232.dp)
-                                        .testTag("trade_detail_screenshot")
-                                )
-                            } else if (hasAfter) {
-                                Spacer(Modifier.height(12.dp))
-                                ChartPreviewTile(
-                                    request = afterRequest!!,
-                                    badgeText = if (id) "SESUDAH · EXIT" else "AFTER · EXIT",
-                                    badgeAccent = colors.profit,
-                                    compact = false,
-                                    onClick = { onImageClick(trade.afterScreenshotPath!!) },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(232.dp)
-                                        .testTag("trade_detail_after_screenshot")
-                                )
-                            } else if (trade.chartLink.isBlank()) {
-                                Spacer(Modifier.height(14.dp))
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = HeroSurfaceColor,
-                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.06f)),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 18.dp, vertical = 26.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.AddPhotoAlternate,
-                                            contentDescription = null,
-                                            tint = MutedMetaColor.copy(alpha = 0.7f),
-                                            modifier = Modifier.size(28.dp)
-                                        )
-                                        Text(
-                                            text = if (id) {
-                                                "Belum ada screenshot chart. Ketuk + Chart Sesudah untuk menambahkan perbandingan exit Anda."
-                                            } else {
-                                                "No chart screenshots attached yet. Tap + Add After Chart to compare your exit execution."
-                                            },
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MutedMetaColor,
-                                            textAlign = TextAlign.Center
-                                        )
                                     }
                                 }
                             }
@@ -1316,7 +1428,7 @@ fun TradeDetailScreen(
                                             )
                                             Spacer(Modifier.width(3.dp))
                                             Text(
-                                                text = strFmt("grade_fmt", trade.grade),
+                                                text = strFmt("grade_fmt", liveTrade.grade),
                                                 style = MonoTypography.Tiny.copy(fontWeight = FontWeight.Bold),
                                                 color = colors.gold,
                                                 maxLines = 1
@@ -1347,12 +1459,12 @@ fun TradeDetailScreen(
                                 )
                                 DetailNoteBlock(
                                     title = if (id) "Tesis Pra-Trade" else "Pre-Trade Thesis",
-                                    body = trade.reasonBefore.ifBlank { "—" },
+                                    body = liveTrade.reasonBefore.ifBlank { "—" },
                                     minHeight = 76.dp
                                 )
                                 DetailMetricCell(
                                     label = if (id) "Emosi Sebelum" else "Emotion Before",
-                                    value = trade.emotionBefore.ifBlank { "—" }.let {
+                                    value = liveTrade.emotionBefore.ifBlank { "—" }.let {
                                         if (it == "—") it else disciplineCategoryLabel(lang, it)
                                     }
                                 )
@@ -1372,7 +1484,7 @@ fun TradeDetailScreen(
                                 )
                                 DetailNoteBlock(
                                     title = if (id) "Pelajaran yang Dipetik" else "Lesson Learned",
-                                    body = trade.lessonLearned.ifBlank { "—" },
+                                    body = liveTrade.lessonLearned.ifBlank { "—" },
                                     minHeight = 76.dp
                                 )
                                 Row(
@@ -1381,7 +1493,7 @@ fun TradeDetailScreen(
                                 ) {
                                     DetailMetricCell(
                                         label = if (id) "Emosi Sesudah" else "Emotion After",
-                                        value = trade.emotionAfter.ifBlank { "—" }.let {
+                                        value = liveTrade.emotionAfter.ifBlank { "—" }.let {
                                             if (it == "—") it else disciplineCategoryLabel(lang, it)
                                         },
                                         modifier = Modifier.weight(1f)
@@ -1408,7 +1520,7 @@ fun TradeDetailScreen(
     ) {
         val backdropInteraction = remember { MutableInteractionSource() }
         val cardInteraction = remember { MutableInteractionSource() }
-        val pairLabel = trade.pair.ifBlank { "PAIR" }
+        val pairLabel = liveTrade.pair.ifBlank { "PAIR" }
         Box(
             modifier = Modifier
                 .fillMaxSize()

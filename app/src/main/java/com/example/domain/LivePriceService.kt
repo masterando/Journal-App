@@ -139,9 +139,9 @@ object LivePriceService {
 
         var networkFailureCount = 0
         val attempts = listOf<() -> LivePriceResult?>(
+            { fetchFromBinance(usdtSymbol, marketType) },
             { fetchFromBybit(usdtSymbol, marketType) },
-            { fetchFromOkx(baseAsset, marketType) },
-            { fetchFromBinance(usdtSymbol, marketType) }
+            { fetchFromOkx(baseAsset, marketType) }
         )
 
         for (attempt in attempts) {
@@ -162,7 +162,7 @@ object LivePriceService {
         val message = if (networkFailureCount == attempts.size) {
             "Unable to connect to exchange APIs. Check your internet connection."
         } else {
-            "Live price for $usdtSymbol not found on Bybit, OKX, or Binance."
+            "Live price for $usdtSymbol not found on Binance, Bybit, or OKX."
         }
         Result.failure(IllegalStateException(message))
     }
@@ -217,21 +217,41 @@ object LivePriceService {
 
     private fun fetchFromBinance(usdtSymbol: String, marketType: MarketType): LivePriceResult? {
         val encodedSymbol = URLEncoder.encode(usdtSymbol, "UTF-8")
-        val url = if (marketType == MarketType.FUTURE) {
-            "https://fapi.binance.com/fapi/v1/premiumIndex?symbol=$encodedSymbol"
+        val endpoints = if (marketType == MarketType.FUTURE) {
+            listOf(
+                "https://fapi.binance.com/fapi/v1/ticker/price?symbol=$encodedSymbol" to "price",
+                "https://fapi.binance.com/fapi/v1/premiumIndex?symbol=$encodedSymbol" to "markPrice"
+            )
         } else {
-            "https://data-api.binance.vision/api/v3/ticker/price?symbol=$encodedSymbol"
+            listOf(
+                "https://api.binance.com/api/v3/ticker/price?symbol=$encodedSymbol" to "price",
+                "https://data-api.binance.vision/api/v3/ticker/price?symbol=$encodedSymbol" to "price"
+            )
         }
-        val body = executeGet(url) ?: return null
-        val root = JSONObject(body)
-        val field = if (marketType == MarketType.FUTURE) "markPrice" else "price"
-        val price = root.optString(field).toDoubleOrNull()?.takeIf { it > 0.0 } ?: return null
 
-        return LivePriceResult(
-            price = price,
-            source = "Binance",
-            fetchedAtMillis = System.currentTimeMillis()
-        )
+        var lastNetworkException: IOException? = null
+        for ((url, field) in endpoints) {
+            try {
+                val body = executeGet(url) ?: continue
+                val root = JSONObject(body)
+                val price = root.optString(field).toDoubleOrNull()?.takeIf { it > 0.0 }
+                if (price != null) {
+                    return LivePriceResult(
+                        price = price,
+                        source = "Binance",
+                        fetchedAtMillis = System.currentTimeMillis()
+                    )
+                }
+            } catch (e: IOException) {
+                lastNetworkException = e
+            } catch (_: Exception) {
+                // Try fallback Binance endpoint
+            }
+        }
+        if (lastNetworkException != null) {
+            throw lastNetworkException
+        }
+        return null
     }
 
     private fun executeGet(url: String): String? {

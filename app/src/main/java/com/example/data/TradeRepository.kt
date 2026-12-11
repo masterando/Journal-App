@@ -1,5 +1,6 @@
 package com.example.data
 
+import androidx.room.withTransaction
 import kotlinx.coroutines.flow.Flow
 
 class TradeRepository(
@@ -299,7 +300,10 @@ class TradeRepository(
     }
 
     // Mark-to-Market (MTM) Updates
-    suspend fun addMtmUpdate(update: MtmUpdateEntity): Long = mtmDao.insert(update)
+    suspend fun addMtmUpdate(update: MtmUpdateEntity): Long {
+        val freshUpdate = if (update.id != 0L) update.copy(id = 0L) else update
+        return mtmDao.insert(freshUpdate)
+    }
     suspend fun deleteMtmUpdate(update: MtmUpdateEntity) = mtmDao.delete(update)
 
     // Partial Take Profit / Scale-Out Exits
@@ -335,54 +339,56 @@ class TradeRepository(
     }
 
     suspend fun restoreFullPayload(payload: FullBackupPayload, replaceEmptyTables: Boolean = true): Int {
-        if (payload.accounts.isNotEmpty()) {
-            accountDao.deleteAll()
-            payload.accounts.forEach { accountDao.insert(it) }
-        } else if (accountDao.getAllOnce().isEmpty()) {
-            accountDao.insert(AccountEntity(name = "Main Account", startingBalance = 10000.0))
-        }
-
-        if (replaceEmptyTables || payload.transactions.isNotEmpty()) {
-            capitalDao.deleteAll()
-            payload.transactions.forEach { capitalDao.insert(it) }
-        }
-
-        if (replaceEmptyTables || payload.rules.isNotEmpty()) {
-            ruleDao.deleteAll()
-            if (payload.rules.isNotEmpty()) {
-                ruleDao.insertAll(payload.rules)
+        db.withTransaction {
+            if (payload.accounts.isNotEmpty()) {
+                accountDao.deleteAll()
+                payload.accounts.forEach { accountDao.insert(it) }
+            } else if (accountDao.getAllOnce().isEmpty()) {
+                accountDao.insert(AccountEntity(name = "Main Account", startingBalance = 10000.0))
             }
-        }
 
-        if (replaceEmptyTables || payload.strategies.isNotEmpty()) {
-            strategyDao.deleteAll()
-            if (payload.strategies.isNotEmpty()) {
-                strategyDao.insertAll(payload.strategies)
+            if (replaceEmptyTables || payload.transactions.isNotEmpty()) {
+                capitalDao.deleteAll()
+                payload.transactions.forEach { capitalDao.insert(it) }
             }
-        }
 
-        if (replaceEmptyTables || payload.tradeTags.isNotEmpty()) {
-            tradeTagDao.deleteAll()
-            if (payload.tradeTags.isNotEmpty()) {
-                tradeTagDao.insertAll(payload.tradeTags)
+            if (replaceEmptyTables || payload.rules.isNotEmpty()) {
+                ruleDao.deleteAll()
+                if (payload.rules.isNotEmpty()) {
+                    ruleDao.insertAll(payload.rules)
+                }
             }
-        }
 
-        mtmDao.deleteAll()
-        partialExitDao.deleteAll()
-        tradeDao.deleteAll()
-        if (payload.trades.isNotEmpty()) {
-            tradeDao.insertAll(payload.trades)
-            payload.trades.flatMap { it.tagList() }.forEach { addTradeTag(it) }
-        }
-        if (payload.mtmUpdates.isNotEmpty()) {
-            mtmDao.insertAll(payload.mtmUpdates)
-        }
-        if (payload.partialExits.isNotEmpty()) {
-            val validTradeIds = tradeDao.getAllOnce().map { it.id }.toSet()
-            val validPartials = payload.partialExits.filter { it.tradeId in validTradeIds }
-            if (validPartials.isNotEmpty()) {
-                partialExitDao.insertAll(validPartials)
+            if (replaceEmptyTables || payload.strategies.isNotEmpty()) {
+                strategyDao.deleteAll()
+                if (payload.strategies.isNotEmpty()) {
+                    strategyDao.insertAll(payload.strategies)
+                }
+            }
+
+            if (replaceEmptyTables || payload.tradeTags.isNotEmpty()) {
+                tradeTagDao.deleteAll()
+                if (payload.tradeTags.isNotEmpty()) {
+                    tradeTagDao.insertAll(payload.tradeTags)
+                }
+            }
+
+            mtmDao.deleteAll()
+            partialExitDao.deleteAll()
+            tradeDao.deleteAll()
+            if (payload.trades.isNotEmpty()) {
+                tradeDao.insertAll(payload.trades)
+                payload.trades.flatMap { it.tagList() }.forEach { addTradeTag(it) }
+            }
+            if (payload.mtmUpdates.isNotEmpty()) {
+                mtmDao.insertAll(payload.mtmUpdates)
+            }
+            if (payload.partialExits.isNotEmpty()) {
+                val validTradeIds = tradeDao.getAllOnce().map { it.id }.toSet()
+                val validPartials = payload.partialExits.filter { it.tradeId in validTradeIds }
+                if (validPartials.isNotEmpty()) {
+                    partialExitDao.insertAll(validPartials)
+                }
             }
         }
         payload.settings?.let { restoredSettings ->

@@ -6,6 +6,10 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.graphics.Color as AndroidColor
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
@@ -73,9 +77,6 @@ import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.GppBad
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -126,12 +127,17 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.MarketType
@@ -156,7 +162,6 @@ import com.example.ui.components.ClearFocusOnKeyboardDismiss
 import com.example.ui.components.JournalBrandLogo
 import com.example.ui.components.ManageCapitalDialog
 import com.example.ui.components.clearFocusOnTapOutside
-import com.example.ui.components.MtmUpdateDialog
 import com.example.ui.components.PartialExitDialog
 import com.example.ui.components.PortfolioAiCoachFullScreenDialog
 import com.example.ui.components.QuickCloseTradeDialog
@@ -178,6 +183,7 @@ import com.example.ui.theme.TradeLedgerTheme
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.sqrt
 import kotlin.random.Random
 
 class MainActivity : ComponentActivity() {
@@ -254,6 +260,86 @@ private fun TradeLedgerApp(
 
     LaunchedEffect(Unit) {
         LivePriceService.refreshLiveIdrRate(context, force = false)
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, context) {
+        val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        val accelerometer = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        if (sensorManager == null || accelerometer == null) {
+            return@DisposableEffect onDispose {}
+        }
+
+        var isRegistered = false
+        var lastTriggerTimeMs = 0L
+        var lastPeakTimeMs = 0L
+        var peakCount = 0
+        var isAboveThreshold = false
+
+        val shakeListener = object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent?) {
+                val values = event?.values ?: return
+                if (values.size < 3) return
+                val g = SensorManager.GRAVITY_EARTH
+                val gX = values[0] / g
+                val gY = values[1] / g
+                val gZ = values[2] / g
+                val gForce = sqrt(gX * gX + gY * gY + gZ * gZ)
+
+                val now = System.currentTimeMillis()
+                if (gForce > 2.35f) {
+                    if (!isAboveThreshold) {
+                        isAboveThreshold = true
+                        if (now - lastTriggerTimeMs >= 1200L) {
+                            peakCount = if (now - lastPeakTimeMs <= 400L) peakCount + 1 else 1
+                            lastPeakTimeMs = now
+                            if (peakCount >= 2) {
+                                peakCount = 0
+                                lastTriggerTimeMs = now
+                                viewModel.togglePrivacyMode()
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            }
+                        }
+                    }
+                } else if (gForce < 1.85f) {
+                    isAboveThreshold = false
+                }
+            }
+
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+        }
+
+        val lifecycleObserver = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    if (!isRegistered) {
+                        sensorManager.registerListener(
+                            shakeListener,
+                            accelerometer,
+                            SensorManager.SENSOR_DELAY_UI
+                        )
+                        isRegistered = true
+                    }
+                }
+                Lifecycle.Event.ON_PAUSE -> {
+                    if (isRegistered) {
+                        sensorManager.unregisterListener(shakeListener)
+                        isRegistered = false
+                    }
+                    isAboveThreshold = false
+                    peakCount = 0
+                }
+                else -> Unit
+            }
+        }
+
+        lifecycleOwner.lifecycle.addObserver(lifecycleObserver)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
+            if (isRegistered) {
+                sensorManager.unregisterListener(shakeListener)
+            }
+        }
     }
 
     ClearFocusOnKeyboardDismiss()
@@ -376,7 +462,6 @@ private fun TradeLedgerApp(
     var editingTrade by remember { mutableStateOf<TradeEntity?>(null) }
     var resetChecklistMarketAfterSave by remember { mutableStateOf<MarketType?>(null) }
     var quickClosingTrade by remember { mutableStateOf<TradeEntity?>(null) }
-    var mtmTargetTrade by remember { mutableStateOf<TradeEntity?>(null) }
     var partialExitTargetTrade by remember { mutableStateOf<TradeEntity?>(null) }
     var showQuickTradeEntry by remember { mutableStateOf(false) }
     var aiReviewTargetTrade by remember { mutableStateOf<TradeEntity?>(null) }
@@ -449,6 +534,7 @@ private fun TradeLedgerApp(
     androidx.activity.compose.BackHandler(
         enabled = selectedTab != MainTab.RULES &&
             selectedTradeId == null &&
+            formMarketType == null &&
             !showSettingsBackup &&
             !showManageCapital &&
             !showFullScreenAiCoach &&
@@ -547,6 +633,9 @@ private fun TradeLedgerApp(
                                         riskLimitLockedMarket = MarketType.FUTURE
                                     } else {
                                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        formMarketType = null
+                                        editingTrade = null
+                                        resetChecklistMarketAfterSave = null
                                         showQuickTradeEntry = !showQuickTradeEntry
                                     }
                                 },
@@ -581,6 +670,9 @@ private fun TradeLedgerApp(
                             NavigationRailItem(
                                 selected = selected,
                                 onClick = {
+                                    formMarketType = null
+                                    editingTrade = null
+                                    resetChecklistMarketAfterSave = null
                                     selectedTradeId = null
                                     viewModel.selectTab(tab)
                                 },
@@ -673,6 +765,7 @@ private fun TradeLedgerApp(
                             MainTab.FUTURE -> TradeJournalScreen(
                                 marketType = MarketType.FUTURE,
                                 trades = filteredFutureTrades,
+                                allTrades = trades,
                                 mtmUpdatesByTradeId = mtmUpdatesByTradeId,
                                 partialExitsByTradeId = partialExitsByTradeId,
                                 accounts = accounts,
@@ -696,7 +789,7 @@ private fun TradeLedgerApp(
                                 onDeleteTrade = viewModel::deleteTrade,
                                 onMoveSlToBep = viewModel::moveStopLossToBreakeven,
                                 onQuickCloseTrade = { trade -> quickClosingTrade = trade },
-                                onLogMtm = { trade -> mtmTargetTrade = trade },
+                                onLogMtm = viewModel::syncLiveMtmForTrade,
                                 onPartialExit = { trade -> partialExitTargetTrade = trade },
                                 onDeletePartialExit = viewModel::deletePartialExit,
                                 onAiReviewTrade = { trade ->
@@ -705,6 +798,9 @@ private fun TradeLedgerApp(
                                 },
                                 onOpenScreenshot = { path, pair -> lightboxImage = path to pair },
                                 onCopyImageUri = viewModel::copyScreenshotFromUri,
+                                onUpdateBeforeScreenshot = { trade, path ->
+                                    viewModel.saveTrade(trade.copy(screenshotPath = path))
+                                },
                                 onUpdateAfterScreenshot = { trade, path ->
                                     viewModel.saveTrade(trade.copy(afterScreenshotPath = path))
                                 },
@@ -722,6 +818,7 @@ private fun TradeLedgerApp(
                             MainTab.SPOT -> TradeJournalScreen(
                                 marketType = MarketType.SPOT,
                                 trades = filteredSpotTrades,
+                                allTrades = trades,
                                 mtmUpdatesByTradeId = mtmUpdatesByTradeId,
                                 partialExitsByTradeId = partialExitsByTradeId,
                                 accounts = accounts,
@@ -745,7 +842,7 @@ private fun TradeLedgerApp(
                                 onDeleteTrade = viewModel::deleteTrade,
                                 onMoveSlToBep = viewModel::moveStopLossToBreakeven,
                                 onQuickCloseTrade = { trade -> quickClosingTrade = trade },
-                                onLogMtm = { trade -> mtmTargetTrade = trade },
+                                onLogMtm = viewModel::syncLiveMtmForTrade,
                                 onPartialExit = { trade -> partialExitTargetTrade = trade },
                                 onDeletePartialExit = viewModel::deletePartialExit,
                                 onAiReviewTrade = { trade ->
@@ -754,6 +851,9 @@ private fun TradeLedgerApp(
                                 },
                                 onOpenScreenshot = { path, pair -> lightboxImage = path to pair },
                                 onCopyImageUri = viewModel::copyScreenshotFromUri,
+                                onUpdateBeforeScreenshot = { trade, path ->
+                                    viewModel.saveTrade(trade.copy(screenshotPath = path))
+                                },
                                 onUpdateAfterScreenshot = { trade, path ->
                                     viewModel.saveTrade(trade.copy(afterScreenshotPath = path))
                                 },
@@ -790,14 +890,52 @@ private fun TradeLedgerApp(
                         }
                     }
 
+                    // Layer 1b: In-App Add / Edit Trade Form inside Scaffold (respecting Top & Bottom Bar insets)
+                    formMarketType?.let { mType ->
+                        val nextNum = remember(trades, mType) {
+                            (trades.filter { it.marketType == mType.name }.maxOfOrNull { it.tradeNumber } ?: 0) + 1
+                        }
+                        TradeFormDialog(
+                            marketType = mType,
+                            existingTrade = editingTrade,
+                            nextTradeNumber = nextNum,
+                            accounts = accounts,
+                            strategies = strategies,
+                            availableTags = availableTags,
+                            suggestedRuleCheck = viewModel.suggestedRuleCheckStatus(mType),
+                            defaultRiskPercent = guardrailSettings.defaultRiskPercent,
+                            guardrails = guardrails,
+                            balanceForAccount = viewModel::currentBalanceForAccount,
+                            onAddAccount = viewModel::addAccount,
+                            onAddStrategy = viewModel::addStrategy,
+                            onAddTag = viewModel::addTradeTag,
+                            onCopyImageUri = viewModel::copyScreenshotFromUri,
+                            onSave = { trade ->
+                                viewModel.saveTrade(trade)
+                                resetChecklistMarketAfterSave?.let { checklistMarket ->
+                                    viewModel.resetChecklist(checklistMarket)
+                                    resetChecklistMarketAfterSave = null
+                                }
+                                if (shouldCelebrateProfit(trade)) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    profitCelebrationTrigger += 1L
+                                }
+                                formMarketType = null
+                                editingTrade = null
+                            },
+                            onDismiss = {
+                                resetChecklistMarketAfterSave = null
+                                formMarketType = null
+                                editingTrade = null
+                            },
+                            topPadding = topContentPadding,
+                            bottomPadding = bottomContentPadding
+                        )
+                    }
+
                     // Layer 2: Floating Translucent Top Bar Pill
                     FloatingTopBarPill(
                         totalPortfolioBalance = totalPortfolioBalance,
-                        isPrivacyMode = isPrivacyMode,
-                        onTogglePrivacyMode = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.togglePrivacyMode()
-                        },
                         onOpenSettings = {
                             openSettingsDirectlyToGuardrails = false
                             viewModel.refreshStorageSummary()
@@ -816,6 +954,9 @@ private fun TradeLedgerApp(
                             isQuickEntryOpen = showQuickTradeEntry,
                             isQuickEntryLocked = isFutureEntryLocked,
                             onSelectTab = { tab ->
+                                formMarketType = null
+                                editingTrade = null
+                                resetChecklistMarketAfterSave = null
                                 selectedTradeId = null
                                 viewModel.selectTab(tab)
                             },
@@ -825,6 +966,9 @@ private fun TradeLedgerApp(
                                     riskLimitLockedMarket = MarketType.FUTURE
                                 } else {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    formMarketType = null
+                                    editingTrade = null
+                                    resetChecklistMarketAfterSave = null
                                     showQuickTradeEntry = !showQuickTradeEntry
                                 }
                             },
@@ -847,6 +991,8 @@ private fun TradeLedgerApp(
                 hasDummyData = trades.any { it.isDummy },
                 guardrailSettings = guardrailSettings,
                 lastRiskLimitSavedAtMillis = lastRiskLimitSavedAtMillis,
+                cooldownEndTimeMillis = guardrails.cooldownEndTimeMillis,
+                cooldownRemainingMillis = guardrails.cooldownRemainingMillis,
                 scalpRiskPercent = scalpRiskPercent,
                 scalpLeverage = scalpLeverage,
                 scalpChecklistItems = scalpChecklistItems,
@@ -958,47 +1104,6 @@ private fun TradeLedgerApp(
             }
         }
 
-        // Add / Edit Trade Full-Screen In-App Overlay (inherits 440dp LocalDensity & window insets)
-        formMarketType?.let { mType ->
-            val nextNum = remember(trades, mType) {
-                (trades.filter { it.marketType == mType.name }.maxOfOrNull { it.tradeNumber } ?: 0) + 1
-            }
-            TradeFormDialog(
-                marketType = mType,
-                existingTrade = editingTrade,
-                nextTradeNumber = nextNum,
-                accounts = accounts,
-                strategies = strategies,
-                availableTags = availableTags,
-                suggestedRuleCheck = viewModel.suggestedRuleCheckStatus(mType),
-                defaultRiskPercent = guardrailSettings.defaultRiskPercent,
-                guardrails = guardrails,
-                balanceForAccount = viewModel::currentBalanceForAccount,
-                onAddAccount = viewModel::addAccount,
-                onAddStrategy = viewModel::addStrategy,
-                onAddTag = viewModel::addTradeTag,
-                onCopyImageUri = viewModel::copyScreenshotFromUri,
-                onSave = { trade ->
-                    viewModel.saveTrade(trade)
-                    resetChecklistMarketAfterSave?.let { checklistMarket ->
-                        viewModel.resetChecklist(checklistMarket)
-                        resetChecklistMarketAfterSave = null
-                    }
-                    if (shouldCelebrateProfit(trade)) {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        profitCelebrationTrigger += 1L
-                    }
-                    formMarketType = null
-                    editingTrade = null
-                },
-                onDismiss = {
-                    resetChecklistMarketAfterSave = null
-                    formMarketType = null
-                    editingTrade = null
-                }
-            )
-        }
-
         // Quick Close Centered Bento Overlay for active RUN trades (inherits 440dp LocalDensity)
         quickClosingTrade?.let { activeTrade ->
             val freshTrade = trades.firstOrNull { it.id == activeTrade.id } ?: activeTrade
@@ -1017,20 +1122,6 @@ private fun TradeLedgerApp(
                     quickClosingTrade = null
                 },
                 onDismiss = { quickClosingTrade = null }
-            )
-        }
-
-        // Mark-to-Market Centered Bento Overlay for active RUN trades (inherits 440dp LocalDensity)
-        mtmTargetTrade?.let { activeTrade ->
-            val freshTrade = trades.firstOrNull { it.id == activeTrade.id } ?: activeTrade
-            MtmUpdateDialog(
-                trade = freshTrade,
-                updates = mtmUpdatesByTradeId[freshTrade.id].orEmpty(),
-                partialExits = partialExitsByTradeId[freshTrade.id].orEmpty(),
-                onAddMtmUpdate = { update -> viewModel.logMtmUpdate(freshTrade.pair, update) },
-                onDeleteMtmUpdate = viewModel::deleteMtmUpdate,
-                onFetchLivePrice = { onResult -> viewModel.fetchLivePriceForTrade(freshTrade, onResult) },
-                onDismiss = { mtmTargetTrade = null }
             )
         }
 
@@ -1236,7 +1327,7 @@ private fun TradeLedgerApp(
                 .padding(
                     start = 20.dp,
                     end = 20.dp,
-                    bottom = if (useRail || showSettingsBackup || showManageCapital || showFullScreenAiCoach || showQuickTradeEntry || formMarketType != null || showAuthGate) 20.dp else 90.dp
+                    bottom = if (useRail || showSettingsBackup || showManageCapital || showFullScreenAiCoach || showQuickTradeEntry || showAuthGate) 20.dp else 90.dp
                 )
         ) { data ->
             val message = data.visuals.message
@@ -1845,8 +1936,6 @@ private fun launchDeviceLockAuthentication(
 @Composable
 private fun FloatingTopBarPill(
     totalPortfolioBalance: Double,
-    isPrivacyMode: Boolean,
-    onTogglePrivacyMode: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1901,31 +1990,33 @@ private fun FloatingTopBarPill(
                     }
                 }
 
-                IconButton(
-                    onClick = onTogglePrivacyMode,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("toggle_privacy_mode_button")
-                ) {
-                    Icon(
-                        imageVector = if (isPrivacyMode) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                        contentDescription = if (isPrivacyMode) "Disable Privacy Mode" else "Enable Privacy Mode",
-                        tint = if (isPrivacyMode) colors.textPrimary else colors.textSecondary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-
+                val settingsDesc = stringResource(R.string.cd_settings)
                 IconButton(
                     onClick = onOpenSettings,
                     modifier = Modifier
                         .size(48.dp)
+                        .semantics { contentDescription = settingsDesc }
                         .testTag("open_settings_button")
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Settings,
-                        contentDescription = stringResource(R.string.cd_settings),
-                        tint = colors.textSecondary
-                    )
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(18.dp)
+                                .height(2.dp)
+                                .clip(CircleShape)
+                                .background(colors.textSecondary)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .width(18.dp)
+                                .height(2.dp)
+                                .clip(CircleShape)
+                                .background(colors.textSecondary)
+                        )
+                    }
                 }
             }
         }

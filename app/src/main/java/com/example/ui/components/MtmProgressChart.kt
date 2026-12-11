@@ -203,8 +203,8 @@ fun MtmProgressSection(
                 val profitColor = colors.profit
                 val lossColor = colors.loss
 
-                val animProgress = remember(trade.id, points) { Animatable(0f) }
-                LaunchedEffect(trade.id, points) {
+                val animProgress = remember(trade.id) { Animatable(0f) }
+                LaunchedEffect(trade.id) {
                     animProgress.animateTo(
                         targetValue = 1f,
                         animationSpec = tween(durationMillis = 500, easing = FastOutSlowInEasing)

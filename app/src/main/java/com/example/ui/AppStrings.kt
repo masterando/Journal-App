@@ -116,6 +116,10 @@ fun disciplineCategoryLabel(lang: String, rawLabel: String): String {
         rawLabel.equals("Surprised", ignoreCase = true) -> "Terkejut"
         rawLabel.equals("Slightly Disappointed", ignoreCase = true) -> "Sedikit Kecewa"
         rawLabel.equals("Satisfied", ignoreCase = true) -> "Puas"
+        rawLabel.equals("Disciplined", ignoreCase = true) -> "Disiplin"
+        rawLabel.equals("Relieved", ignoreCase = true) -> "Lega"
+        rawLabel.equals("Frustrated", ignoreCase = true) -> "Frustrasi"
+        rawLabel.equals("Regret", ignoreCase = true) -> "Menyesal"
         else -> rawLabel
     }
 }
@@ -323,9 +327,9 @@ private val EN_STRINGS: Map<String, String> = mapOf(
     "loss_short" to "L",
 
     // Charts
-    "account_balance_curve" to "Account Balance Curve",
+    "account_balance_curve" to "Account Balance",
     "drawdown_curve" to "Drawdown Curve",
-    "equity" to "Equity",
+    "equity" to "Return",
     "drawdown" to "Drawdown",
     "equity_curve_subtitle_fmt" to "Net progression across %d closed %s",
     "drawdown_curve_subtitle_fmt" to "Peak-to-trough decline from equity highs (%d closed %s)",
@@ -799,9 +803,9 @@ private val ID_STRINGS: Map<String, String> = mapOf(
     "loss_short" to "K",
 
     // Charts
-    "account_balance_curve" to "Kurva Saldo Akun",
+    "account_balance_curve" to "Saldo Akun",
     "drawdown_curve" to "Kurva Drawdown",
-    "equity" to "Ekuitas",
+    "equity" to "Return",
     "drawdown" to "Drawdown",
     "equity_curve_subtitle_fmt" to "Perkembangan bersih dari %d %s selesai",
     "drawdown_curve_subtitle_fmt" to "Penurunan dari puncak ekuitas (%d %s selesai)",
