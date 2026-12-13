@@ -586,7 +586,7 @@ fun ExpandableTradeCard(
                         val partialBorder = CardEmeraldText.copy(alpha = if (partialEnabled) 0.35f else 0.18f)
                         val partialTextColor = if (partialEnabled) CardEmeraldText else CardEmeraldText.copy(alpha = 0.45f)
 
-                        val canMoveBep = !trade.isBreakevenMoved && trade.entryPrice > 0.0
+                        val canMoveBep = trade.entryPrice > 0.0
                         val bepBg = if (trade.isBreakevenMoved) CardEmeraldBg else CardActionDarkBg
                         val bepBorder = if (trade.isBreakevenMoved) {
                             CardEmeraldText.copy(alpha = 0.45f)

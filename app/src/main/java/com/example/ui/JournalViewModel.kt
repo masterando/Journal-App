@@ -410,6 +410,11 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
     private val _syncingMtmTradeIds = MutableStateFlow<Set<Long>>(emptySet())
     val syncingMtmTradeIds: StateFlow<Set<Long>> = _syncingMtmTradeIds.asStateFlow()
 
+    private val _pendingManualMtmQueue = MutableStateFlow<List<TradeEntity>>(emptyList())
+    val pendingManualMtmTrade: StateFlow<TradeEntity?> = _pendingManualMtmQueue
+        .map { it.firstOrNull() }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
     private val _storageSummary = MutableStateFlow(LocalStorageSummary())
     val storageSummary: StateFlow<LocalStorageSummary> = _storageSummary.asStateFlow()
 
@@ -1311,16 +1316,40 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun moveStopLossToBreakeven(trade: TradeEntity) = viewModelScope.launch {
-        if (trade.entryPrice <= 0.0) {
-            _snackbarMessages.tryEmit("Set an entry price before moving SL to breakeven")
-            return@launch
+        if (!trade.isBreakevenMoved) {
+            if (trade.entryPrice <= 0.0) {
+                _snackbarMessages.tryEmit("Set an entry price before moving SL to breakeven")
+                return@launch
+            }
+            prefs.saveOriginalStopLoss(trade.id.toString(), trade.stopLossPrice)
+            val updated = trade.copy(
+                stopLossPrice = trade.entryPrice,
+                isBreakevenMoved = true
+            )
+            repository.saveTrade(updated, recordAsLastUsed = false)
+            _snackbarMessages.tryEmit("${trade.pair} SL moved to breakeven (${Formatters.formatPrice(trade.entryPrice)})")
+            scheduleAutoSync()
+        } else {
+            val originalSl = prefs.popOriginalStopLoss(trade.id.toString())
+            val updated = if (originalSl != null && originalSl > 0.0) {
+                trade.copy(
+                    stopLossPrice = originalSl,
+                    isBreakevenMoved = false
+                )
+            } else {
+                trade.copy(isBreakevenMoved = false)
+            }
+            repository.saveTrade(updated, recordAsLastUsed = false)
+            val message = if (originalSl != null && originalSl > 0.0) {
+                "${trade.pair} SL restored (${Formatters.formatPrice(originalSl)})"
+            } else if (trade.stopLossPrice > 0.0 && trade.stopLossPrice != trade.entryPrice) {
+                "${trade.pair} SL restored (${Formatters.formatPrice(trade.stopLossPrice)})"
+            } else {
+                "${trade.pair} breakeven cleared"
+            }
+            _snackbarMessages.tryEmit(message)
+            scheduleAutoSync()
         }
-        val updated = trade.copy(
-            isBreakevenMoved = true
-        )
-        repository.saveTrade(updated, recordAsLastUsed = false)
-        _snackbarMessages.tryEmit("${trade.pair} SL moved to breakeven (${Formatters.formatPrice(trade.entryPrice)})")
-        scheduleAutoSync()
     }
 
     fun quickCloseTrade(closedTrade: TradeEntity) = viewModelScope.launch {
@@ -1358,6 +1387,7 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
         val didMoveBep = moveSlToBep && trade.entryPrice > 0.0 && !trade.isBreakevenMoved
         if (didMoveBep) {
             updatedTrade = updatedTrade.copy(
+                stopLossPrice = trade.entryPrice,
                 isBreakevenMoved = true
             )
         }
@@ -1407,6 +1437,7 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
             onAutoClosed(closedTrade)
         } else {
             if (didMoveBep) {
+                prefs.saveOriginalStopLoss(trade.id.toString(), trade.stopLossPrice)
                 repository.saveTrade(updatedTrade, recordAsLastUsed = false)
             }
             val bepSuffix = if (didMoveBep) " · SL → BEP" else ""
@@ -1450,7 +1481,12 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
                 val live = res.getOrNull()
                 if (live == null) {
                     val reason = res.exceptionOrNull()?.localizedMessage?.takeIf { it.isNotBlank() } ?: "Unavailable"
-                    _snackbarMessages.tryEmit("Could not sync ${liveTrade.pair} live price: $reason")
+                    if (reason.contains("Unable to connect", ignoreCase = true)) {
+                        _snackbarMessages.tryEmit("Could not sync ${liveTrade.pair} live price: $reason")
+                    } else {
+                        val latestTrade = trades.value.firstOrNull { it.id == liveTrade.id } ?: liveTrade
+                        enqueueManualMtmTrades(listOf(latestTrade))
+                    }
                     return@launch
                 }
                 val latestTrade = trades.value.firstOrNull { it.id == liveTrade.id } ?: liveTrade
@@ -1513,10 +1549,21 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
                 }
 
                 var syncedCount = 0
+                var networkFailureCount = 0
+                val failedTrades = mutableListOf<TradeEntity>()
                 val partialsMap = partialExitsByTradeId.value
                 results.forEach { (trade, res) ->
-                    val live = res.getOrNull() ?: return@forEach
                     val latestTrade = trades.value.firstOrNull { it.id == trade.id } ?: trade
+                    val live = res.getOrNull()
+                    if (live == null) {
+                        val reason = res.exceptionOrNull()?.message.orEmpty()
+                        if (reason.contains("Unable to connect", ignoreCase = true)) {
+                            networkFailureCount++
+                        } else {
+                            failedTrades.add(latestTrade)
+                        }
+                        return@forEach
+                    }
                     val remainingFraction = RiskCalculator.remainingPositionFraction(partialsMap[latestTrade.id].orEmpty())
                     val mtm = RiskCalculator.calculateMarkToMarket(
                         trade = latestTrade,
@@ -1540,20 +1587,87 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
                     syncedCount++
                 }
 
+                if (failedTrades.isNotEmpty()) {
+                    enqueueManualMtmTrades(failedTrades)
+                }
+
                 val message = when {
                     syncedCount == openTrades.size ->
                         "Synced live price for $syncedCount open ${if (syncedCount == 1) "trade" else "trades"}"
+                    syncedCount > 0 && failedTrades.isNotEmpty() ->
+                        "Synced $syncedCount of ${openTrades.size} open trades · ${failedTrades.size} need manual MTM"
                     syncedCount > 0 ->
                         "Synced live price for $syncedCount of ${openTrades.size} open trades"
+                    failedTrades.isNotEmpty() ->
+                        null
+                    networkFailureCount > 0 ->
+                        "Unable to connect to Binance API. Check your internet connection."
                     else -> "Could not sync live price"
                 }
-                _snackbarMessages.tryEmit(message)
+                if (message != null) {
+                    _snackbarMessages.tryEmit(message)
+                }
                 if (syncedCount > 0) {
                     scheduleAutoSync(immediate = true)
                 }
             } finally {
                 _isSyncingAllMtm.value = false
             }
+        }
+    }
+
+    private fun enqueueManualMtmTrades(failedTrades: List<TradeEntity>) {
+        if (failedTrades.isEmpty()) return
+        _pendingManualMtmQueue.update { current ->
+            val existingIds = current.map { it.id }.toSet()
+            current + failedTrades.filter { it.id !in existingIds }
+        }
+    }
+
+    fun submitManualMtm(trade: TradeEntity, markPrice: Double) {
+        if (!markPrice.isFinite() || markPrice <= 0.0) return
+        viewModelScope.launch {
+            val latestTrade = trades.value.firstOrNull { it.id == trade.id } ?: trade
+            val remainingFraction = RiskCalculator.remainingPositionFraction(
+                partialExitsByTradeId.value[latestTrade.id].orEmpty()
+            )
+            val mtm = RiskCalculator.calculateMarkToMarket(
+                trade = latestTrade,
+                markPrice = markPrice,
+                remainingFraction = remainingFraction
+            )
+            if (mtm == null) {
+                _snackbarMessages.tryEmit("Could not calculate MTM for ${latestTrade.pair}")
+                _pendingManualMtmQueue.update { queue -> queue.filterNot { it.id == trade.id } }
+                return@launch
+            }
+            markLocalMutation()
+            val existingMaxTs = mtmUpdatesByTradeId.value[latestTrade.id]?.maxOfOrNull { it.timestampMillis } ?: 0L
+            val snapshotTimestamp = maxOf(System.currentTimeMillis(), existingMaxTs + 1L)
+            val source = "Manual"
+            repository.addMtmUpdate(
+                MtmUpdateEntity(
+                    id = 0L,
+                    tradeId = latestTrade.id,
+                    timestampMillis = snapshotTimestamp,
+                    markPrice = markPrice,
+                    unrealizedPnlDollar = mtm.unrealizedPnlDollar,
+                    unrealizedPnlR = mtm.unrealizedPnlR,
+                    unrealizedPnlPercent = mtm.unrealizedPnlPercent,
+                    note = source
+                )
+            )
+            _snackbarMessages.tryEmit(
+                "${latestTrade.pair} sync @${Formatters.formatPrice(markPrice)}-${Formatters.formatUsd(mtm.unrealizedPnlDollar, true)}(${Formatters.formatR(mtm.unrealizedPnlR)})"
+            )
+            _pendingManualMtmQueue.update { queue -> queue.filterNot { it.id == trade.id } }
+            scheduleAutoSync(immediate = true)
+        }
+    }
+
+    fun dismissManualMtm() {
+        _pendingManualMtmQueue.update { queue ->
+            if (queue.isEmpty()) queue else queue.drop(1)
         }
     }
 

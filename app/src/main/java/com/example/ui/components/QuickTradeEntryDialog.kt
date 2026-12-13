@@ -374,7 +374,7 @@ fun QuickTradeEntryDialog(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(28.dp)
+                            .size(30.dp)
                             .drawBehind {
                                 drawCircle(
                                     brush = Brush.radialGradient(
@@ -392,14 +392,14 @@ fun QuickTradeEntryDialog(
                             imageVector = Icons.Default.Bolt,
                             contentDescription = null,
                             tint = Color.White,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(22.dp)
                         )
                     }
                     Spacer(Modifier.width(2.dp))
                     Text(
                         text = "Scalp Trade",
                         style = MaterialTheme.typography.titleMedium.copy(
-                            fontSize = 18.sp,
+                            fontSize = 20.sp,
                             fontWeight = FontWeight.Bold,
                             shadow = Shadow(
                                 color = Color.White.copy(alpha = 0.45f),
@@ -529,7 +529,7 @@ fun QuickTradeEntryDialog(
                                     Text(
                                         text = if (id) "Sisi" else "Side",
                                         style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = 11.sp,
+                                            fontSize = 12.5.sp,
                                             fontWeight = FontWeight.Medium
                                         ),
                                         color = StealthMutedLabel,
@@ -553,7 +553,7 @@ fun QuickTradeEntryDialog(
                             if (showPairError) {
                                 Text(
                                     text = if (id) "Masukkan pair aset" else "Enter an asset pair",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
                                     color = colors.loss,
                                     maxLines = 1
                                 )
@@ -579,19 +579,19 @@ fun QuickTradeEntryDialog(
                                         border = if (selected) null else BorderStroke(0.8.dp, StealthBorderSubtle),
                                         modifier = Modifier
                                             .weight(1f)
-                                            .defaultMinSize(minHeight = 33.dp)
+                                            .defaultMinSize(minHeight = 36.dp)
                                             .testTag("quick_trade_recent_pair_$idx")
                                     ) {
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .padding(horizontal = 6.dp, vertical = 7.dp),
+                                                .padding(horizontal = 4.dp, vertical = 8.dp),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Text(
                                                 text = pair,
                                                 style = MonoTypography.Tiny.copy(
-                                                    fontSize = 10.sp,
+                                                    fontSize = 11.5.sp,
                                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                                                 ),
                                                 color = if (selected) StealthDarkText else StealthMutedLabel,
@@ -638,7 +638,7 @@ fun QuickTradeEntryDialog(
                                     Text(
                                         text = if (id) "Cek Pra-Scalp" else "Pre-Scalp Check",
                                         style = MaterialTheme.typography.labelMedium.copy(
-                                            fontSize = 12.sp,
+                                            fontSize = 13.5.sp,
                                             fontWeight = FontWeight.SemiBold
                                         ),
                                         color = StealthCrispWhite
@@ -650,11 +650,11 @@ fun QuickTradeEntryDialog(
                                         Text(
                                             text = "$checkedScalpCount/$totalScalpRules",
                                             style = MonoTypography.Tiny.copy(
-                                                fontSize = 10.sp,
+                                                fontSize = 11.5.sp,
                                                 fontWeight = FontWeight.Bold
                                             ),
                                             color = if (allScalpRulesChecked) colors.profit else StealthMutedLabel,
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                         )
                                     }
                                 }
@@ -662,7 +662,7 @@ fun QuickTradeEntryDialog(
                                 Text(
                                     text = ruleLabel,
                                     style = MonoTypography.Tiny.copy(
-                                        fontSize = 10.5.sp,
+                                        fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold
                                     ),
                                     color = ruleColor,
@@ -806,7 +806,7 @@ fun QuickTradeEntryDialog(
                                         Text(
                                             text = warning,
                                             style = MaterialTheme.typography.labelSmall.copy(
-                                                fontSize = 11.sp,
+                                                fontSize = 12.5.sp,
                                                 fontWeight = FontWeight.SemiBold
                                             ),
                                             color = colors.loss
@@ -836,7 +836,7 @@ fun QuickTradeEntryDialog(
                                         secondary = positionSizeSecondary,
                                         modifier = Modifier
                                             .weight(1f)
-                                            .padding(horizontal = 10.dp, vertical = 10.dp)
+                                            .padding(horizontal = 9.dp, vertical = 10.dp)
                                     )
 
                                     Box(
@@ -862,7 +862,7 @@ fun QuickTradeEntryDialog(
                                         },
                                         modifier = Modifier
                                             .weight(1f)
-                                            .padding(horizontal = 10.dp, vertical = 10.dp)
+                                            .padding(horizontal = 9.dp, vertical = 10.dp)
                                     )
 
                                     Box(
@@ -880,7 +880,7 @@ fun QuickTradeEntryDialog(
                                         secondaryColor = StealthMutedLabel,
                                         modifier = Modifier
                                             .weight(1f)
-                                            .padding(horizontal = 10.dp, vertical = 10.dp)
+                                            .padding(horizontal = 9.dp, vertical = 10.dp)
                                     )
                                 }
                             }
@@ -914,7 +914,7 @@ fun QuickTradeEntryDialog(
                             Text(
                                 text = firstAlert,
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 11.5.sp,
+                                    fontSize = 13.sp,
                                     fontWeight = FontWeight.Medium
                                 ),
                                 color = colors.warning,
@@ -936,7 +936,7 @@ fun QuickTradeEntryDialog(
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(46.dp)
+                        .height(48.dp)
                         .pressScale(0.98f)
                         .testTag("quick_trade_save_button")
                 ) {
@@ -944,14 +944,14 @@ fun QuickTradeEntryDialog(
                         imageVector = Icons.Default.Bolt,
                         contentDescription = null,
                         tint = StealthDarkText,
-                        modifier = Modifier.size(17.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                     Spacer(Modifier.width(5.dp))
                     Text(
                         text = if (id) "Catat Scalp Trade" else "Log Scalp Trade",
                         style = MaterialTheme.typography.labelLarge.copy(
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.Bold
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold
                         ),
                         color = StealthDarkText,
                         maxLines = 1
@@ -982,7 +982,7 @@ private fun StealthInputField(
         else -> BorderStroke(1.dp, StealthDividerColor)
     }
     val textStyle = MonoTypography.Small.copy(
-        fontSize = 12.5.sp,
+        fontSize = 14.5.sp,
         fontWeight = FontWeight.Medium,
         color = StealthCrispWhite
     )
@@ -991,7 +991,7 @@ private fun StealthInputField(
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 11.sp,
+                fontSize = 12.5.sp,
                 fontWeight = FontWeight.Medium
             ),
             color = if (isError) colors.loss else StealthMutedLabel,
@@ -1005,7 +1005,7 @@ private fun StealthInputField(
             border = resolvedBorder,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(42.dp)
+                .height(44.dp)
         ) {
             BasicTextField(
                 value = value,
@@ -1049,7 +1049,7 @@ private fun ScalpSideToggleGroup(
 ) {
     val colors = LocalTradingColors.current
     Surface(
-        modifier = modifier.height(42.dp),
+        modifier = modifier.height(44.dp),
         shape = RoundedCornerShape(12.dp),
         color = StealthInnerDarkBg,
         border = BorderStroke(1.dp, StealthDividerColor)
@@ -1089,7 +1089,7 @@ private fun ScalpSideToggleGroup(
                         Text(
                             text = side.label,
                             style = MonoTypography.Small.copy(
-                                fontSize = 11.5.sp,
+                                fontSize = 13.sp,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                             ),
                             color = fg,
@@ -1126,7 +1126,7 @@ private fun ScalpChecklistRow(
     ) {
         Box(
             modifier = Modifier
-                .size(18.dp)
+                .size(19.dp)
                 .clip(RoundedCornerShape(5.dp))
                 .background(if (checked) colors.profit else StealthInnerDarkBg)
                 .border(
@@ -1141,14 +1141,14 @@ private fun ScalpChecklistRow(
                     imageVector = Icons.Default.Check,
                     contentDescription = null,
                     tint = StealthDarkText,
-                    modifier = Modifier.size(12.dp)
+                    modifier = Modifier.size(13.dp)
                 )
             }
         }
         Text(
             text = label,
             style = MaterialTheme.typography.bodyMedium.copy(
-                fontSize = 12.5.sp,
+                fontSize = 14.sp,
                 fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Normal
             ),
             color = textColor,
@@ -1172,7 +1172,7 @@ private fun ScalpCalcMetricCell(
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
             color = StealthMutedLabel,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -1180,7 +1180,7 @@ private fun ScalpCalcMetricCell(
         Text(
             text = primary,
             style = MonoTypography.Small.copy(
-                fontSize = 12.5.sp,
+                fontSize = 14.5.sp,
                 fontWeight = FontWeight.Bold
             ),
             color = primaryColor ?: StealthCrispWhite,
@@ -1190,8 +1190,8 @@ private fun ScalpCalcMetricCell(
         Text(
             text = secondary,
             style = MonoTypography.Tiny.copy(
-                fontSize = 9.5.sp,
-                lineHeight = 13.sp
+                fontSize = 11.sp,
+                lineHeight = 14.5.sp
             ),
             color = secondaryColor ?: StealthMutedLabel,
             maxLines = 2,

@@ -114,6 +114,7 @@ import com.example.ui.components.CompactDropdownMenu
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.ExpandableTradeCard
 import com.example.ui.components.FilterPill
+import com.example.ui.components.ManualMtmDialog
 import com.example.ui.components.clearFocusOnTapOutside
 import com.example.ui.theme.LocalTradingColors
 import com.example.ui.theme.MonoTypography
@@ -147,6 +148,9 @@ fun TradeJournalScreen(
     syncingMtmTradeIds: Set<Long> = emptySet(),
     onSyncLiveMtm: ((TradeEntity) -> Unit)? = null,
     onSyncAllOpenMtm: () -> Unit = {},
+    pendingManualMtmTrade: TradeEntity? = null,
+    onSubmitManualMtm: (TradeEntity, Double) -> Unit = { _, _ -> },
+    onDismissManualMtm: () -> Unit = {},
     isEntryLocked: Boolean = false,
     selectedTradeId: Long? = null,
     onSelectTradeId: (Long?) -> Unit = {},
@@ -281,6 +285,9 @@ fun TradeJournalScreen(
                     onLogMtm = { (onSyncLiveMtm ?: onLogMtm).invoke(detailTrade) },
                     isSyncingMtm = detailTrade.id in syncingMtmTradeIds,
                     onSyncLiveMtm = onSyncLiveMtm?.let { fn -> { fn(detailTrade) } },
+                    pendingManualMtmTrade = pendingManualMtmTrade?.takeIf { it.marketType == marketType.name },
+                    onSubmitManualMtm = onSubmitManualMtm,
+                    onDismissManualMtm = onDismissManualMtm,
                     onPartialExit = { onPartialExit(detailTrade) },
                     onDeletePartialExit = onDeletePartialExit,
                     onAiReview = { onAiReviewTrade(detailTrade) },
@@ -839,6 +846,16 @@ fun TradeJournalScreen(
             }
         }
             }
+        }
+
+        val activeManualMtmTrade = pendingManualMtmTrade?.takeIf { it.marketType == marketType.name }
+        if (selectedTrade == null && activeManualMtmTrade != null) {
+            ManualMtmDialog(
+                trade = activeManualMtmTrade,
+                partialExits = partialExitsByTradeId[activeManualMtmTrade.id].orEmpty(),
+                onSaveMtm = { markPrice -> onSubmitManualMtm(activeManualMtmTrade, markPrice) },
+                onDismiss = onDismissManualMtm
+            )
         }
     }
 }

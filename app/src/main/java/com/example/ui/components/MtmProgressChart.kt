@@ -9,8 +9,10 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -20,10 +22,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ShowChart
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -36,6 +40,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
@@ -147,9 +152,9 @@ fun MtmProgressSection(
                             if (id) "Belum ada snapshot dicatat" else "No snapshots logged yet"
                         } else {
                             if (id) {
-                                "${sorted.size} snapshot MTM · Ketuk kurva untuk inspeksi"
+                                "${sorted.size} snapshot MTM"
                             } else {
-                                "${sorted.size} MTM snapshot${if (sorted.size == 1) "" else "s"} · Tap curve to inspect"
+                                "${sorted.size} MTM snapshot${if (sorted.size == 1) "" else "s"}"
                             }
                         },
                         style = MaterialTheme.typography.labelSmall,
@@ -172,7 +177,7 @@ fun MtmProgressSection(
                             maxLines = 1
                         )
                         Text(
-                            text = "${activePoint.label} · ${Formatters.formatR(activePoint.pnlR)}",
+                            text = Formatters.formatR(activePoint.pnlR),
                             style = MonoTypography.Tiny,
                             color = activeColor.copy(alpha = 0.85f),
                             maxLines = 1
@@ -347,89 +352,99 @@ fun MtmProgressSection(
                         }
                 )
 
-                // Selected point context line
-                if (activePoint != null) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(colors.surfaceElevated)
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Box(
+                // Unified Mark/Source + 3-Column Metrics Box
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = colors.surfaceElevated,
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.06f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        if (activePoint != null) {
+                            Row(
                                 modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        when {
-                                            activePoint.pnlDollar > 0 -> colors.profit
-                                            activePoint.pnlDollar < 0 -> colors.loss
-                                            else -> colors.gold
-                                        }
-                                    )
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            val markInfo = if (activePoint.markPrice > 0.0) {
-                                "Mark ${Formatters.formatPrice(activePoint.markPrice)}"
-                            } else {
-                                activePoint.label
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            when {
+                                                activePoint.pnlDollar > 0 -> colors.profit
+                                                activePoint.pnlDollar < 0 -> colors.loss
+                                                else -> colors.gold
+                                            }
+                                        )
+                                )
+                                Spacer(Modifier.width(7.dp))
+                                val markInfo = if (activePoint.markPrice > 0.0) {
+                                    "Mark ${Formatters.formatPrice(activePoint.markPrice)}"
+                                } else {
+                                    activePoint.label
+                                }
+                                val noteSuffix = if (activePoint.note.isNotBlank()) " · ${activePoint.note}" else ""
+                                Text(
+                                    text = "$markInfo$noteSuffix",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
-                            val noteSuffix = if (activePoint.note.isNotBlank()) " · ${activePoint.note}" else ""
-                            Text(
-                                text = "$markInfo$noteSuffix",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+
+                            HorizontalDivider(
+                                thickness = 1.dp,
+                                color = Color.White.copy(alpha = 0.06f)
                             )
                         }
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = Formatters.formatDateTime(activePoint.timestampMillis),
-                            style = MonoTypography.Tiny,
-                            color = colors.textSecondary,
-                            maxLines = 1
-                        )
-                    }
-                }
 
-                // MFE / MAE / Latest 3-column summary
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    val latest = stats.latest
-                    MtmMiniMetric(
-                        label = if (id) "MTM Terakhir" else "Latest MTM",
-                        value = latest?.let { Formatters.formatUsd(it.unrealizedPnlDollar, true) } ?: "—",
-                        subValue = latest?.let { Formatters.formatR(it.unrealizedPnlR) } ?: "",
-                        color = when {
-                            (latest?.unrealizedPnlDollar ?: 0.0) > 0.0 -> colors.profit
-                            (latest?.unrealizedPnlDollar ?: 0.0) < 0.0 -> colors.loss
-                            else -> colors.gold
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
-                    MtmMiniMetric(
-                        label = if (id) "Puncak (MFE)" else "Peak (MFE)",
-                        value = Formatters.formatUsd(stats.peakMfeDollar, showSign = stats.peakMfeDollar != 0.0),
-                        subValue = Formatters.formatR(stats.peakMfeR),
-                        color = colors.profit,
-                        modifier = Modifier.weight(1f)
-                    )
-                    MtmMiniMetric(
-                        label = if (id) "DD Maks (MAE)" else "Max DD (MAE)",
-                        value = Formatters.formatUsd(stats.maxMaeDollar, showSign = stats.maxMaeDollar != 0.0),
-                        subValue = Formatters.formatR(stats.maxMaeR),
-                        color = if (stats.maxMaeDollar < 0.0) colors.loss else colors.textSecondary,
-                        modifier = Modifier.weight(1f)
-                    )
+                        // MFE / MAE / Latest 3-column summary
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(IntrinsicSize.Min)
+                        ) {
+                            val latest = stats.latest
+                            MtmMiniMetric(
+                                label = if (id) "MTM Terakhir" else "Latest MTM",
+                                value = latest?.let { Formatters.formatUsd(it.unrealizedPnlDollar, true) } ?: "—",
+                                subValue = latest?.let { Formatters.formatR(it.unrealizedPnlR) } ?: "",
+                                color = when {
+                                    (latest?.unrealizedPnlDollar ?: 0.0) > 0.0 -> colors.profit
+                                    (latest?.unrealizedPnlDollar ?: 0.0) < 0.0 -> colors.loss
+                                    else -> colors.gold
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                            VerticalDivider(
+                                modifier = Modifier.fillMaxHeight(),
+                                thickness = 1.dp,
+                                color = Color.White.copy(alpha = 0.06f)
+                            )
+                            MtmMiniMetric(
+                                label = if (id) "Puncak (MFE)" else "Peak (MFE)",
+                                value = Formatters.formatUsd(stats.peakMfeDollar, showSign = stats.peakMfeDollar != 0.0),
+                                subValue = Formatters.formatR(stats.peakMfeR),
+                                color = colors.profit,
+                                modifier = Modifier.weight(1f)
+                            )
+                            VerticalDivider(
+                                modifier = Modifier.fillMaxHeight(),
+                                thickness = 1.dp,
+                                color = Color.White.copy(alpha = 0.06f)
+                            )
+                            MtmMiniMetric(
+                                label = if (id) "DD Maks (MAE)" else "Max DD (MAE)",
+                                value = Formatters.formatUsd(stats.maxMaeDollar, showSign = stats.maxMaeDollar != 0.0),
+                                subValue = Formatters.formatR(stats.maxMaeR),
+                                color = if (stats.maxMaeDollar < 0.0) colors.loss else colors.textSecondary,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -441,15 +456,13 @@ private fun MtmMiniMetric(
     label: String,
     value: String,
     subValue: String,
-    color: androidx.compose.ui.graphics.Color,
+    color: Color,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalTradingColors.current
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(colors.surfaceElevated)
-            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .padding(horizontal = 10.dp, vertical = 9.dp)
     ) {
         Text(
             text = label,

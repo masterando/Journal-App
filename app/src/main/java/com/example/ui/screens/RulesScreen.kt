@@ -79,7 +79,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -272,48 +271,50 @@ fun RulesScreen(
             }
         }
 
-        // 1B. LIVE CONSECUTIVE-LOSS COOL-DOWN COUNTDOWN BANNER
-        if (isCooldownActive) {
-            item(key = "cooldown_countdown_banner", contentType = "cooldown_countdown_banner") {
-                CooldownCountdownBanner(
-                    consecutiveLosses = guardrails.consecutiveLosses,
-                    cooldownEndTimeMillis = guardrails.cooldownEndTimeMillis,
-                    initialRemainingMillis = guardrails.cooldownRemainingMillis
-                )
-            }
-        }
-
         // 2. LIVE RISK GUARDRAILS — 2x2 BENTO SQUARE TILES
         item(key = "live_risk_guardrails", contentType = "live_risk_guardrails") {
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Row(
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalAlignment = Alignment.Start
                 ) {
-                    Text(
-                        text = str("risk_limit"),
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = colors.textPrimary,
-                        maxLines = 1
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = if (activeAlertCount == 0) colors.profitContainer else colors.lossContainer,
-                        border = BorderStroke(
-                            0.8.dp,
-                            if (activeAlertCount == 0) colors.profit.copy(alpha = 0.35f) else colors.loss.copy(alpha = 0.45f)
-                        )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = if (activeAlertCount == 0) str("safe") else "$activeAlertCount ${str("alert")}",
-                            style = MonoTypography.Tiny.copy(fontWeight = FontWeight.Bold),
-                            color = if (activeAlertCount == 0) colors.profit else colors.loss,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            text = str("risk_limit"),
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = colors.textPrimary,
                             maxLines = 1
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = if (activeAlertCount == 0) colors.profitContainer else colors.lossContainer,
+                            border = BorderStroke(
+                                0.8.dp,
+                                if (activeAlertCount == 0) colors.profit.copy(alpha = 0.35f) else colors.loss.copy(alpha = 0.45f)
+                            )
+                        ) {
+                            Text(
+                                text = if (activeAlertCount == 0) str("safe") else "$activeAlertCount ${str("alert")}",
+                                style = MonoTypography.Tiny.copy(fontWeight = FontWeight.Bold),
+                                color = if (activeAlertCount == 0) colors.profit else colors.loss,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                maxLines = 1
+                            )
+                        }
+                    }
+
+                    if (isCooldownActive) {
+                        CooldownCountdownBanner(
+                            cooldownEndTimeMillis = guardrails.cooldownEndTimeMillis,
+                            initialRemainingMillis = guardrails.cooldownRemainingMillis
                         )
                     }
                 }
@@ -1064,91 +1065,11 @@ fun RuleEditorOverlay(
 
 @Composable
 private fun CooldownCountdownBanner(
-    consecutiveLosses: Int,
     cooldownEndTimeMillis: Long?,
     initialRemainingMillis: Long
 ) {
     val colors = LocalTradingColors.current
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("cooldown_countdown_banner"),
-        shape = RoundedCornerShape(14.dp),
-        color = colors.surface,
-        border = BorderStroke(1.5.dp, colors.loss)
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(
-                    Brush.horizontalGradient(
-                        listOf(
-                            colors.lossContainer,
-                            colors.lossContainer.copy(alpha = 0.55f)
-                        )
-                    )
-                )
-                .padding(16.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .background(colors.loss.copy(alpha = 0.2f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Timer,
-                        contentDescription = "Cool-down timer active",
-                        tint = colors.loss,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Text(
-                        text = str("cooldown_active"),
-                        style = MonoTypography.Small.copy(fontWeight = FontWeight.Bold),
-                        color = colors.loss,
-                        maxLines = 2
-                    )
-                    val lang = LocalAppLanguage.current
-                    val cooldownSubText = remember(consecutiveLosses, lang) {
-                        if (lang == "ID") {
-                            "$consecutiveLosses rugi beruntun terdeteksi. Menjauh dari chart hingga timer selesai."
-                        } else {
-                            "$consecutiveLosses consecutive losses detected. Step away from charts until timer ends."
-                        }
-                    }
-                    Text(
-                        text = cooldownSubText,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.textPrimary,
-                        maxLines = 3
-                    )
-                }
-                CooldownTimerBadge(
-                    cooldownEndTimeMillis = cooldownEndTimeMillis,
-                    initialRemainingMillis = initialRemainingMillis
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun CooldownTimerBadge(
-    cooldownEndTimeMillis: Long?,
-    initialRemainingMillis: Long
-) {
-    val colors = LocalTradingColors.current
+    val lang = LocalAppLanguage.current
     var liveRemainingMs by remember(cooldownEndTimeMillis, initialRemainingMillis) {
         mutableLongStateOf(
             cooldownEndTimeMillis?.let { (it - System.currentTimeMillis()).coerceAtLeast(0L) }
@@ -1171,19 +1092,46 @@ private fun CooldownTimerBadge(
     }
 
     Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = colors.background.copy(alpha = 0.75f),
-        border = BorderStroke(1.dp, colors.loss.copy(alpha = 0.65f))
+        modifier = Modifier
+            .wrapContentWidth()
+            .testTag("cooldown_countdown_banner"),
+        shape = RoundedCornerShape(50),
+        color = colors.warning.copy(alpha = 0.12f),
+        border = BorderStroke(0.8.dp, colors.warning.copy(alpha = 0.45f))
     ) {
-        Text(
-            text = AnalyticsEngine.formatCountdown(liveRemainingMs),
-            style = MonoTypography.Medium.copy(fontWeight = FontWeight.Bold),
-            color = colors.loss,
-            modifier = Modifier
-                .padding(horizontal = 12.dp, vertical = 8.dp)
-                .testTag("cooldown_timer_text"),
-            maxLines = 1
-        )
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Default.Timer,
+                contentDescription = "Cool-down timer active",
+                tint = colors.warning,
+                modifier = Modifier.size(14.dp)
+            )
+            Text(
+                text = if (lang == "ID") "Cool-Down Aktif" else "Cool-Down Active",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                ),
+                color = colors.textPrimary,
+                maxLines = 1,
+                softWrap = false
+            )
+            Text(
+                text = AnalyticsEngine.formatCountdown(liveRemainingMs),
+                style = MonoTypography.Tiny.copy(
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold
+                ),
+                color = colors.warning,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.testTag("cooldown_timer_text")
+            )
+        }
     }
 }
 

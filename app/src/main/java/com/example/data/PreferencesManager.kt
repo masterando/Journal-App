@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray
+import org.json.JSONObject
 import kotlin.math.abs
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "tradeledger_prefs")
@@ -96,6 +97,7 @@ class PreferencesManager(private val context: Context) {
         private val KEY_LAST_TRADE_SL_DIST_PCT = doublePreferencesKey("last_trade_sl_dist_pct")
         private val KEY_LAST_TRADE_TP_DIST_PCT = doublePreferencesKey("last_trade_tp_dist_pct")
         private val KEY_LAST_TRADE_EMOTION_BEFORE = stringPreferencesKey("last_trade_emotion_before")
+        private val KEY_ORIGINAL_SL_BY_TRADE_ID = stringPreferencesKey("original_sl_by_trade_id_json")
     }
 
     val customGeminiApiKey: Flow<String> = context.dataStore.data.map { prefs ->
@@ -369,6 +371,41 @@ class PreferencesManager(private val context: Context) {
         context.dataStore.edit { prefs ->
             prefs[KEY_LAST_CLOUD_SYNC_MILLIS] = timestampMillis.coerceAtLeast(0L)
         }
+    }
+
+    suspend fun saveOriginalStopLoss(tradeId: String, slPrice: Double) {
+        if (tradeId.isBlank() || !slPrice.isFinite() || slPrice <= 0.0) return
+        context.dataStore.edit { prefs ->
+            val obj = runCatching {
+                val raw = prefs[KEY_ORIGINAL_SL_BY_TRADE_ID]
+                if (raw.isNullOrBlank()) JSONObject() else JSONObject(raw)
+            }.getOrElse { JSONObject() }
+            obj.put(tradeId, slPrice)
+            prefs[KEY_ORIGINAL_SL_BY_TRADE_ID] = obj.toString()
+        }
+    }
+
+    suspend fun popOriginalStopLoss(tradeId: String): Double? {
+        if (tradeId.isBlank()) return null
+        var poppedSl: Double? = null
+        context.dataStore.edit { prefs ->
+            poppedSl = null
+            val raw = prefs[KEY_ORIGINAL_SL_BY_TRADE_ID] ?: return@edit
+            val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return@edit
+            if (obj.has(tradeId)) {
+                val value = obj.optDouble(tradeId, Double.NaN)
+                if (value.isFinite() && value > 0.0) {
+                    poppedSl = value
+                }
+                obj.remove(tradeId)
+                if (obj.length() == 0) {
+                    prefs.remove(KEY_ORIGINAL_SL_BY_TRADE_ID)
+                } else {
+                    prefs[KEY_ORIGINAL_SL_BY_TRADE_ID] = obj.toString()
+                }
+            }
+        }
+        return poppedSl
     }
 
     private fun normalizeAiCoachStyle(raw: String?): String = when (raw?.trim()?.uppercase()) {

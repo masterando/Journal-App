@@ -103,6 +103,7 @@ import com.example.domain.RiskCalculator
 import com.example.ui.Formatters
 import com.example.ui.LocalAppLanguage
 import com.example.ui.LocalPrivacyMode
+import com.example.ui.components.ManualMtmDialog
 import com.example.ui.components.MtmProgressSection
 import com.example.ui.components.RuleCheckBadge
 import com.example.ui.components.SideBadge
@@ -144,6 +145,9 @@ fun TradeDetailScreen(
     onLogMtm: () -> Unit,
     isSyncingMtm: Boolean = false,
     onSyncLiveMtm: (() -> Unit)? = null,
+    pendingManualMtmTrade: TradeEntity? = null,
+    onSubmitManualMtm: (TradeEntity, Double) -> Unit = { _, _ -> },
+    onDismissManualMtm: () -> Unit = {},
     onPartialExit: () -> Unit = {},
     onDeletePartialExit: (PartialExitEntity) -> Unit = {},
     onAiReview: () -> Unit,
@@ -498,7 +502,7 @@ fun TradeDetailScreen(
                             RiskCalculator.remainingPositionPercent(partialExits)
                         }
                         val partialEnabled = remainingPct > 0.1
-                        val bepEnabled = !liveTrade.isBreakevenMoved && liveTrade.entryPrice > 0.0
+                        val bepEnabled = liveTrade.entryPrice > 0.0
 
                         Row(
                             modifier = Modifier
@@ -630,7 +634,11 @@ fun TradeDetailScreen(
                                         onMoveSlToBep()
                                     }
                                     .semantics {
-                                        contentDescription = if (id) "Geser SL ke BEP" else "Move SL to BEP"
+                                        contentDescription = if (liveTrade.isBreakevenMoved) {
+                                            if (id) "Kembalikan SL awal" else "Restore original SL"
+                                        } else {
+                                            if (id) "Geser SL ke BEP" else "Move SL to BEP"
+                                        }
                                     }
                                     .testTag("move_sl_bep_${liveTrade.id}")
                             ) {
@@ -1639,6 +1647,15 @@ fun TradeDetailScreen(
                 }
             }
         }
+    }
+
+    if (pendingManualMtmTrade != null) {
+        ManualMtmDialog(
+            trade = pendingManualMtmTrade,
+            partialExits = partialExits,
+            onSaveMtm = { markPrice -> onSubmitManualMtm(pendingManualMtmTrade, markPrice) },
+            onDismiss = onDismissManualMtm
+        )
     }
     }
 }

@@ -383,6 +383,7 @@ private fun TradeLedgerApp(
     val sessionTimezone by viewModel.sessionTimezone.collectAsStateWithLifecycle()
     val isSyncingAllMtm by viewModel.isSyncingAllMtm.collectAsStateWithLifecycle()
     val syncingMtmTradeIds by viewModel.syncingMtmTradeIds.collectAsStateWithLifecycle()
+    val pendingManualMtmTrade by viewModel.pendingManualMtmTrade.collectAsStateWithLifecycle()
     val guardrails by viewModel.guardrails.collectAsStateWithLifecycle()
     val futureFilter by viewModel.futureFilter.collectAsStateWithLifecycle()
     val spotFilter by viewModel.spotFilter.collectAsStateWithLifecycle()
@@ -808,6 +809,9 @@ private fun TradeLedgerApp(
                                 syncingMtmTradeIds = syncingMtmTradeIds,
                                 onSyncLiveMtm = viewModel::syncLiveMtmForTrade,
                                 onSyncAllOpenMtm = { viewModel.syncAllOpenTradesMtm(MarketType.FUTURE) },
+                                pendingManualMtmTrade = pendingManualMtmTrade,
+                                onSubmitManualMtm = viewModel::submitManualMtm,
+                                onDismissManualMtm = viewModel::dismissManualMtm,
                                 isEntryLocked = isFutureEntryLocked,
                                 selectedTradeId = selectedTradeId,
                                 onSelectTradeId = { selectedTradeId = it },
@@ -861,6 +865,9 @@ private fun TradeLedgerApp(
                                 syncingMtmTradeIds = syncingMtmTradeIds,
                                 onSyncLiveMtm = viewModel::syncLiveMtmForTrade,
                                 onSyncAllOpenMtm = { viewModel.syncAllOpenTradesMtm(MarketType.SPOT) },
+                                pendingManualMtmTrade = pendingManualMtmTrade,
+                                onSubmitManualMtm = viewModel::submitManualMtm,
+                                onDismissManualMtm = viewModel::dismissManualMtm,
                                 isEntryLocked = isSpotEntryLocked,
                                 selectedTradeId = selectedTradeId,
                                 onSelectTradeId = { selectedTradeId = it },
